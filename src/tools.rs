@@ -22,6 +22,32 @@ use std::time::{Duration, Instant};
 
 include!(concat!(env!("OUT_DIR"), "/builtin_commands.rs"));
 
+// ---------------------------------------------------------------------------
+// 统一输出结构 { code, msg, result }
+// ---------------------------------------------------------------------------
+
+/// 命令执行结果统一结构：`{ code, msg, result }`（result 可为 null）
+#[derive(Debug, Clone)]
+pub struct Outcome {
+    pub code: i64,
+    pub msg: String,
+    pub result: Value,
+}
+
+impl Outcome {
+    pub fn err(code: i64, msg: impl Into<String>) -> Outcome {
+        Outcome { code, msg: msg.into(), result: Value::Null }
+    }
+}
+
+// 广播站自己产生的错误码（命令自己的非零码 = 进程退出码）
+pub const CODE_SPAWN: i64 = -1; // 启动命令失败 / 内部错误
+pub const CODE_PARAM: i64 = -2; // 参数校验失败
+pub const CODE_TIMEOUT: i64 = -3; // 执行超时
+pub const CODE_UNSUPPORTED: i64 = -4; // 本机没有该命令 / 当前平台未实现
+pub const CODE_OFFLINE: i64 = -5; // 设备离线（hub 判定）
+pub const CODE_UNKNOWN_DEVICE: i64 = -6; // 未知设备（hub 判定）
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Tool {
     #[serde(default)]
@@ -229,29 +255,82 @@ fn interpolate(tok: &str, params: &Value) -> Result<String, String> {
 
 // --- 执行 -----------------------------------------------------------------
 
-pub fn exec(action: &str, params: &Value) -> Result<String, String> {
+/// 执行一条命令，返回统一结构 `{code, msg, result}`。永不 panic、永不返回 Err：
+/// 失败也落到 `Outcome { code: 非0, msg: 原因, result: null }`。
+pub fn exec(action: &str, params: &Value) -> Outcome {
     let tools = load();
-    let tool = tools.get(action).ok_or_else(|| format!("本机没有工具: {action}"))?;
-    validate(action, tool, params)?;
+    let Some(tool) = tools.get(action) else {
+        return Outcome::err(CODE_UNSUPPORTED, format!("本机没有工具: {action}"));
+    };
+    if let Err(e) = validate(action, tool, params) {
+        return Outcome::err(CODE_PARAM, e);
+    }
+
+    // 可选参数：缺省时用声明里的 default，否则 string 类型给空串（模板里可以照写 {screen}）
+    let mut eff: Map<String, Value> = match params {
+        Value::Object(m) => m.clone(),
+        _ => Map::new(),
+    };
+    for (k, spec) in &tool.params {
+        if !eff.contains_key(k) {
+            if let Some(d) = spec.get("default") {
+                eff.insert(k.clone(), d.clone());
+            } else if !spec.get("required").and_then(|v| v.as_bool()).unwrap_or(true) {
+                eff.insert(k.clone(), Value::String(String::new()));
+            }
+        }
+    }
+    let eff_params = Value::Object(eff);
 
     let cmd_dir = tools_dir().join(action).to_string_lossy().replace('\\', "/");
     let tools_base = tools_dir().to_string_lossy().replace('\\', "/");
     let template = tool.exec_argv();
     if template.is_empty() {
-        return Err(format!("{action}: 当前平台({})没有定义 exec", std::env::consts::OS));
+        return Outcome::err(
+            CODE_UNSUPPORTED,
+            format!("{action}: 当前平台({})没有定义 exec", std::env::consts::OS),
+        );
     }
-    let argv: Vec<String> = template
+    let argv: Vec<String> = match template
         .iter()
         .map(|t| t.replace("{CMD_DIR}", &cmd_dir).replace("{TOOLS_DIR}", &tools_base))
-        .map(|t| interpolate(&t, params))
-        .collect::<Result<_, _>>()?;
+        .map(|t| interpolate(&t, &eff_params))
+        .collect::<Result<Vec<String>, String>>()
+    {
+        Ok(a) => a,
+        Err(e) => return Outcome::err(CODE_PARAM, e),
+    };
     if argv[0].trim().is_empty() {
-        return Err("exec 首个元素为空".into());
+        return Outcome::err(CODE_PARAM, "exec 首个元素为空");
     }
     run_argv(&argv, tool.timeout_ms)
 }
 
-fn run_argv(argv: &[String], timeout_ms: u64) -> Result<String, String> {
+/// 把进程 stdout 解析成 `{code,msg,result}`：
+/// 先试整段，再试最后一行（脚本里可能还打了别的东西）。解析不了返回 None。
+fn parse_outcome(s: &str) -> Option<Outcome> {
+    if s.is_empty() {
+        return None;
+    }
+    let last = s.lines().last().unwrap_or("").trim().to_string();
+    for cand in [s.to_string(), last] {
+        if cand.is_empty() {
+            continue;
+        }
+        if let Ok(Value::Object(m)) = serde_json::from_str::<Value>(&cand) {
+            if let Some(code) = m.get("code").and_then(|x| x.as_i64()) {
+                return Some(Outcome {
+                    code,
+                    msg: m.get("msg").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                    result: m.get("result").cloned().unwrap_or(Value::Null),
+                });
+            }
+        }
+    }
+    None
+}
+
+fn run_argv(argv: &[String], timeout_ms: u64) -> Outcome {
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..])
         .stdin(Stdio::null())
@@ -263,7 +342,10 @@ fn run_argv(argv: &[String], timeout_ms: u64) -> Result<String, String> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    let mut child = cmd.spawn().map_err(|e| format!("启动命令失败: {e}"))?;
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => return Outcome::err(CODE_SPAWN, format!("启动命令失败: {e}")),
+    };
 
     let mut so = child.stdout.take();
     let mut se = child.stderr.take();
@@ -290,24 +372,28 @@ fn run_argv(argv: &[String], timeout_ms: u64) -> Result<String, String> {
                 if start.elapsed() >= Duration::from_millis(timeout_ms) {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!("执行超时（{}ms）", timeout_ms));
+                    return Outcome::err(CODE_TIMEOUT, format!("执行超时（{timeout_ms}ms）"));
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
-            Err(e) => return Err(format!("等待进程失败: {e}")),
+            Err(e) => return Outcome::err(CODE_SPAWN, format!("等待进程失败: {e}")),
         }
     };
     let out = String::from_utf8_lossy(&t_out.join().unwrap_or_default()).trim().to_string();
     let err = String::from_utf8_lossy(&t_err.join().unwrap_or_default()).trim().to_string();
-    let text = if out.is_empty() { err.clone() } else { out };
-    if !status.success() {
-        return Err(format!(
-            "退出码 {:?}: {}",
-            status.code(),
-            truncate(&format!("{} {}", text, err), 500)
-        ));
+
+    // 1) 命令自己按约定输出了 {code,msg,result}（整段 stdout 或最后一行）→ 直接用它
+    if let Some(o) = parse_outcome(&out) {
+        return o;
     }
-    Ok(truncate(&text, 1000))
+    // 2) 没按格式 → 用退出码 + 文本包成统一结构
+    let exit = status.code().unwrap_or(if status.success() { 0 } else { 1 }) as i64;
+    if status.success() {
+        Outcome { code: 0, msg: truncate(&out, 500), result: Value::Null }
+    } else {
+        let msg = if !err.is_empty() { err } else if !out.is_empty() { out } else { format!("退出码 {exit}") };
+        Outcome::err(if exit == 0 { 1 } else { exit }, truncate(&msg, 500))
+    }
 }
 
 fn truncate(s: &str, n: usize) -> String {

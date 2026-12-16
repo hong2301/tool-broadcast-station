@@ -285,7 +285,7 @@ output#volv{
     var res = (r.results || []).map(function(x){
       var cls = x.ok ? 'ok' : 'fail';
       var mark = x.ok ? '✓' : '✗';
-      var extra = x.ok ? (x.ms ? x.ms + 'ms' : '') : (x.error || 'error');
+      var extra = x.ok ? (x.ms ? x.ms + 'ms' : '') : (x.msg || x.error || 'error');
       return '<span class="chip ' + cls + '">' + mark + ' ' + esc(x.name || x.device_id) +
              ' <small>' + esc(extra) + '</small></span>';
     }).join('');
@@ -343,7 +343,7 @@ output#volv{
       var bad = (j.results || []).filter(function(x){ return !x.ok; });
       if(bad.length){
         toast(bad.length + ' 台没成功：' + bad.map(function(x){
-          return (x.name || x.device_id) + '(' + (x.error || 'error') + ')';
+          return (x.name || x.device_id) + '(' + (x.msg || x.error || 'error') + ')';
         }).join('，'));
       }
       return j;

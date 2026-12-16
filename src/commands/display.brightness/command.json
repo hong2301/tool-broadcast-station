@@ -1,0 +1,16 @@
+{
+  "desc": "设置屏幕亮度（0-100，可按屏幕指定）",
+  "params": {
+    "level": { "type": "int", "min": 0, "max": 100 },
+    "screen": { "type": "string", "max_len": 64, "required": false, "default": "all" }
+  },
+  "timeout_ms": 30000,
+  "exec": {
+    "windows": [
+      "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+      "-File", "{CMD_DIR}/windows/set_brightness.ps1", "{level}", "{screen}"
+    ],
+    "macos": ["sh", "{CMD_DIR}/macos/brightness.sh", "{level}", "{screen}"],
+    "linux": ["sh", "{CMD_DIR}/linux/brightness.sh", "{level}", "{screen}"]
+  }
+}

@@ -1,27 +1,84 @@
 # 命令库（src/commands/）
 
-广播站的**内置小功能**放这里：**一条命令 = 一个目录**，随 exe 一起发布，
+广播站的**内置命令**放这里：**一条命令 = 一个目录**，随 exe 一起发布，
 启动时自动部署到每台终端（写进那台的 `~/.broadcast_station/tools.json` 和
 `~/.broadcast_station/tools/<action>/`），终端**开箱即用**。
 
-> 大功能 / 平台相关 / 第三方工具**不放这里**：由各自在本机维护，
-> 直接改本机 `~/.broadcast_station/tools.json`（同一套格式）。内置命令和本机命令
-> 共用一个名字空间，`tools.json` 里除了内置的之外都保留不动。
+> 大功能 / 第三方工具**不放这里**：由各自在本机维护，直接改本机
+> `~/.broadcast_station/tools.json`（同一套格式）。内置命令和本机命令共用一个名字空间，
+> `tools.json` 里除了内置的之外都保留不动。
 
 ## 现有命令
 
 | action | 说明 | 参数 | windows | macos | linux |
 |---|---|---|---|---|---|
-| `audio.volume` | 设置系统音量（0-100） | `level` int 0..100 | `powershell -File windows/set_volume.ps1`（COM `IAudioEndpointVolume`） | `osascript -e "set volume output volume {level}"` | `amixer sset Master {level}%` |
+| `audio.volume` | 设置系统音量（0-100） | `level` int 0..100 | `powershell -File windows/set_volume.ps1`（COM `IAudioEndpointVolume`） | `osascript -e "set volume output volume {level}"` | `amixer -q sset Master {level}%` |
 | `audio.speak` | 用系统语音朗读一段文字 | `text` string ≤1000 | `powershell -File windows/speak.ps1`（`System.Speech`） | `say {text}` | `spd-say {text}` |
+| `display.brightness` | 设置屏幕亮度（0-100，可按屏幕） | `level` int 0..100；`screen` string 可选（默认 `all`） | `powershell -File windows/set_brightness.ps1`：DDC/CI（VCP 0x10）逐台设→回读校验；全部不响应时回退 WMI（笔记本内置屏） | `sh windows/…/brightness.sh` → 有 `brightness` CLI 就用它，否则跑内置 `brightness.swift`（调用私有框架 `DisplayServices`） | `sh linux/brightness.sh`（`brightnessctl`，`screen` 当设备名） |
+| 亮度 `screen` 参数 | — | `all`（默认）/ 序号 `0`,`1`… / 显示名 `DISPLAY2`、`\\.\DISPLAY2` / 友好名 `Redmi Monitor`、`S2716` / 硬件码 `XMI23C3` | ✔ | 序号 / displayID（`CGDirectDisplayID`） | 设备名 |
 
-## 一条命令的固定格式
+亮度只对**实际能回读的屏**算成功（回读失败 = `ok:false` + `no DDC/CI response`），
+`all` 部分成功时 `code:0, msg:"ok (partial: 1/2 screens)"`；屏幕不存在时
+`code:4` 且 `result.screens` 给出所有屏的清单（序号/名字/是否可控/当前亮度）——查屏就靠它。
+
+> 现状备注（sun 台式机）：`\\.\DISPLAY1` = Redmi Monitor（XMI23C3，竖屏）不响应 DDC/CI
+> （`0xC0262589`，通常到显示器 OSD 里开 DDC/CI 即可）；`\\.\DISPLAY2` = HKC S2716 正常可控。
+> turtle（MacBook Air M1，仅内置屏）：`index 0` 可控。
+
+## 统一规则
+
+**参数统一**：每个命令的 `params` 在 `command.json` 里声明一次，所有平台共用；
+参数类型/范围/长度在广播站侧校验，未声明的参数直接拒。
+
+**输出统一**：命令的输出结构统一为
+
+```json
+{ "code": 0, "msg": "ok", "result": { } }
+```
+
+- `code`：`0` = 成功；非 `0` 失败。命令自己可以返回任意非零（通常用进程退出码）
+- `msg`：一句话说明（成功可 `"ok"`，失败写原因）
+- `result`：结构化数据，**可以为 `null` 或空对象**
+- **命令怎么给**：把这三字段的 JSON 打到 stdout（整段 stdout，或 stdout 最后一行）。
+  例（PowerShell）：`Write-Output '{"code":0,"msg":"ok","result":{"volume":40}}'`
+- **没按格式输出**：广播站兜底包成统一结构 —— 退出码 0 → `{code:0, msg:<stdout文本>, result:null}`；
+  退出码非 0 → `{code:<退出码>, msg:<stderr或stdout文本>, result:null}`
+
+广播站自己产生的错误码：
+
+| code | 含义 |
+|---|---|
+| `0` | 成功 |
+| `>0` | 命令自己返回的码（或进程退出码） |
+| `-1` | 启动进程失败 / 内部错误 |
+| `-2` | 参数校验失败（缺参、超范围、未声明参数…） |
+| `-3` | 执行超时（`timeout_ms`，超时直接杀进程） |
+| `-4` | 本机没有该命令 / 当前平台未实现（`not_supported`） |
+| `-5` | 设备离线（hub 判定，25s 无心跳） |
+| `-6` | 未知设备（hub 判定） |
+
+## 跨平台优先
+
+命令按「**优先跨平台，必要时分平台**」组织：
+
+1. **优先**：一条命令三端都能用 → `exec` 写一个 argv 数组（如 `["brightnessctl","set","{level}%"]`）
+   或一个能在三端跑的脚本。
+2. **必须分端**：`exec` 写按平台的对象（`windows` / `macos` / `linux` / `default`）；
+   平台需要的脚本/资源放该命令下的 `<平台>/` 子目录（`windows/`、`macos/`、`linux/`），
+   在模板里用 `{CMD_DIR}/<平台>/xxx` 引用。
+3. 某个平台实在做不了 → 那个平台**省略不写**：那台上该 action 仍会出现在列表里，
+   调用时返回 `code:-4, msg:"<action>: 当前平台(...)没有定义 exec"`（不要假装成功）。
+4. 平台之间**参数和输出结构不能变**（只能内部实现不同）。
+
+## 一条命令的结构
 
 ```
 src/commands/
-└── <action>/                  ← 目录名就是 action 名（如 audio.volume）
+└── <action>/                  ← 目录名就是 action 名（如 display.brightness）
     ├── command.json           ← 命令定义（必须）
-    └── windows/set_volume.ps1 ← 该命令自己的脚本等资源（按平台分子目录，可选）
+    ├── windows/set_brightness.ps1
+    ├── macos/brightness.sh
+    └── linux/brightness.sh    ← 资源按平台分子目录（可选）
 ```
 
 `command.json` 字段：
@@ -29,37 +86,36 @@ src/commands/
 | 字段 | 必填 | 说明 |
 |---|---|---|
 | `desc` | 是 | 一句话说明（控制台 / `/api/devices` 显示） |
-| `params` | 否 | 参数声明。键 = 参数名；值 = `{ "type": "int", "min": 0, "max": 100 }` 或 `{ "type": "string", "max_len": 1000 }`；可加 `"required": false` |
-| `exec` | 是 | **argv 数组**（字符串数组），或**按平台的对象** `{ "windows": [...], "macos": [...], "linux": [...] }`（也可以有个 `"default"`） |
-| `timeout_ms` | 否 | 超时后杀掉子进程，默认 10000 |
+| `params` | 否 | 参数声明：键 = 参数名；值 = `{ "type": "int", "min": 0, "max": 100 }` / `{ "type": "string", "max_len": 1000 }`；加 `"required": false` 变可选，加 `"default": "all"` 给缺省值 |
+| `exec` | 是 | **argv 数组**（跨平台）或**按平台的对象** `{"windows":[...],"macos":[...],"linux":[...],"default":[...]}` |
+| `timeout_ms` | 否 | 超时后杀子进程，默认 10000 |
 
-占位符（在 `exec` 的任意元素里）：
+占位符（写在 `exec` 任意元素里）：
 
 | 占位符 | 替换成 |
 |---|---|
-| `{参数名}` | 该参数的值（调用方传的；未声明的参数会被拒） |
-| `{CMD_DIR}` | 本机该命令的部署目录：`<config_dir>/tools/<action>`（放脚本的地方） |
+| `{参数名}` | 该参数的值（校验过的；可选参数缺省用 `default`，string 没写 default 给空串） |
+| `{CMD_DIR}` | 本机该命令的部署目录：`<config_dir>/tools/<action>`（脚本就放这） |
 | `{TOOLS_DIR}` | `<config_dir>/tools` |
 
-约束（`src/tools.rs`）：
+执行约束（`src/tools.rs`）：
 
 - **不经过 shell**：`exec` 是 argv 数组，`Command::new(argv[0]).args(argv[1..])` 直接执行。
-  参数是独立 argv，拼不进命令本身。
-- 只允许执行 `tools.json` 里声明过的 action；本机没有的 action 调用方会收到 `not_supported`。
-- 参数先按 `params` 声明校验（类型 / 范围 / 长度），未声明的参数直接拒。
+  参数是独立 argv，拼不进命令本身（脚本自己的 `$1` 也请当数据用，别 `eval`）。
+- 只允许执行 `tools.json` 里声明过的 action；本机没有的 = `-4 not_supported`。
+- 参数先按 `params` 校验（类型 / 范围 / 长度；未声明参数直接拒）。
 
 ## 加一条新命令
 
 **方式一（进项目、跟着广播站发给所有终端）**：
 
-1. 在 `src/commands/` 下新建 `<action>/command.json`，需要脚本就放 `<action>/<平台>/xxx`（如 `windows/xxx.ps1`）
+1. 在 `src/commands/` 下新建 `<action>/command.json`（+ 需要的话 `<action>/<平台>/xxx` 脚本）
 2. `cargo build --release`（`build.rs` 会把 `src/commands/` 全部嵌进 exe）
-3. 把新 exe 发到各台并重启 → 启动时自动 `sync_builtin()`：写 `tools.json` + 把脚本落到 `tools/<action>/`
+3. 把新 exe 发到各台并重启 → 启动时 `sync_builtin()` 自动写 `tools.json` + 把脚本落到 `tools/<action>/`
 4. 控制台/`/api/devices` 里立即出现这个 action
 
 **方式二（只给某台加，不进项目）**：直接在那台的 `~/.broadcast_station/tools.json` 里
-加一个同名格式的条目（`exec` 数组 / 按平台对象均可，也支持 `{CMD_DIR}`、`{TOOLS_DIR}`），
-保存即生效（每次执行都重新读盘，不用重启）。
+加一个同格式条目（`exec` 数组 / 按平台对象均可，支持同样占位符），保存即生效（每次执行重读盘）。
 
 ## 启动时的合并规则（`src/tools.rs::sync_builtin`）
 
@@ -67,7 +123,7 @@ src/commands/
 最终 tools.json = 本机已有条目  ←覆盖←  src/commands/ 里的内置条目
 ```
 
-- 内置命令每次启动都会按 exe 里的版本覆盖写入（所以**不要直接改内置命令的 tools.json 条目**，
+- 内置命令每次启动按 exe 里的版本覆盖同名条目（**不要直接改内置命令的 tools.json 条目**：
   要么改 `src/commands/` 重新发版，要么复制成新 action 名自己维护）
 - 本机自己加的其他 action 永远保留
 - 内置命令的脚本没变就不重写（比较内容）

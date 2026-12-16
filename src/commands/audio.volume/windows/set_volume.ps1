@@ -46,4 +46,4 @@ public class BsAudio {
 '@
 Add-Type -TypeDefinition $code
 [BsAudio]::Set($Level / 100.0)
-Write-Output ("volume=" + $Level)
+Write-Output ('{"code":0,"msg":"ok","result":{"volume":' + $Level + '}}')

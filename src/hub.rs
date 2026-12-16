@@ -279,9 +279,19 @@ impl Hub {
         let v = req.json().unwrap_or(json!({}));
         let cid = str_field(&v, "command_id");
         let did = str_field(&v, "device_id");
-        let ok = v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false);
-        let output = str_field(&v, "output");
-        let error = str_field(&v, "error");
+        // 统一结果结构 { code, msg, result }（兼容只发 ok 的旧格式）
+        let code = v.get("code").and_then(|x| x.as_i64()).unwrap_or_else(|| {
+            if v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false) { 0 } else { 1 }
+        });
+        let ok = code == 0;
+        let mut msg = str_field(&v, "msg");
+        if msg.is_empty() {
+            msg = str_field(&v, "error");
+        }
+        if msg.is_empty() {
+            msg = str_field(&v, "output");
+        }
+        let result = v.get("result").cloned().unwrap_or(Value::Null);
         let ms = v.get("ms").and_then(|x| x.as_u64()).unwrap_or(0);
 
         let (rec_ev, state_snap) = {
@@ -293,7 +303,7 @@ impl Hub {
                 .unwrap_or_else(|| did.clone());
             let item = json!({
                 "device_id": did, "name": dname, "ok": ok,
-                "output": output, "ms": ms, "error": error
+                "code": code, "msg": msg, "result": result, "ms": ms
             });
             // 成功的结果 → 记住这台设备这个参数的最后一个值（控制台展示用）
             let mut action_opt: Option<String> = None;
@@ -377,7 +387,11 @@ impl Hub {
             let mut valid: Vec<String> = Vec::new();
             for id in &ids {
                 match inner.devices.get(id) {
-                    None => initial.push(json!({"device_id": id, "name": id, "ok": false, "error": "unknown_device"})),
+                    None => initial.push(json!({
+                        "device_id": id, "name": id, "ok": false,
+                        "code": crate::tools::CODE_UNKNOWN_DEVICE, "msg": "unknown_device",
+                        "result": null, "ms": 0
+                    })),
                     Some(d) => {
                         let online = now.saturating_sub(d.last_seen) < ONLINE_WINDOW_MS;
                         let has = d
@@ -385,9 +399,17 @@ impl Hub {
                             .iter()
                             .any(|t| t.get("action").and_then(|x| x.as_str()) == Some(action.as_str()));
                         if !online {
-                            initial.push(json!({"device_id": id, "name": d.name, "ok": false, "error": "offline"}));
+                            initial.push(json!({
+                                "device_id": id, "name": d.name, "ok": false,
+                                "code": crate::tools::CODE_OFFLINE, "msg": "offline",
+                                "result": null, "ms": 0
+                            }));
                         } else if !has {
-                            initial.push(json!({"device_id": id, "name": d.name, "ok": false, "error": "not_supported"}));
+                            initial.push(json!({
+                                "device_id": id, "name": d.name, "ok": false,
+                                "code": crate::tools::CODE_UNSUPPORTED, "msg": "not_supported",
+                                "result": null, "ms": 0
+                            }));
                         } else {
                             valid.push(id.clone());
                         }

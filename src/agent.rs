@@ -100,20 +100,15 @@ pub fn run(cfg: &config::Config) {
                     // 单独线程执行，慢命令（比如朗读一段话）不堵住后续指令
                     std::thread::spawn(move || {
                         let start = std::time::Instant::now();
-                        let (ok, output, error) = match tools::exec(&action, &params) {
-                            Ok(o) => (true, o, String::new()),
-                            Err(e) => (false, String::new(), e),
-                        };
+                        let o = tools::exec(&action, &params);
                         let ms = start.elapsed().as_millis() as u64;
                         log(&format!(
-                            "执行 {action} -> {} ({}ms){}",
-                            if ok { "ok" } else { "err" },
-                            ms,
-                            if ok { String::new() } else { format!(": {error}") }
+                            "执行 {action} -> code={} msg={} ({}ms)",
+                            o.code, o.msg, ms
                         ));
                         let body = json!({
-                            "command_id": cid, "device_id": did, "ok": ok,
-                            "output": output, "error": error, "ms": ms
+                            "command_id": cid, "device_id": did,
+                            "code": o.code, "msg": o.msg, "result": o.result, "ms": ms
                         });
                         let _ = http::request_json(
                             "POST",

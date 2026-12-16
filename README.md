@@ -70,9 +70,10 @@ broadcast_station
    本机不开任何监听端口 → 同 LAN / Tailscale 可达即可。
 3. **指令统一，执行不统一**：所有指令都是 `{action, params, targets}`；
    怎么执行由**每台自己的 `tools.json`** 决定。
-4. **能力不在广播站里维护**：广播站不内置业务工具，只做
-   `校验参数 → 填模板 → 直接 argv 执行（不经 shell）→ 收输出 → 回执`。
-   `tools.json` 就是命令白名单；要加能力 = 改本机 `tools.json`，不改广播站、不重新编译。
+4. **命令两层**：小功能进 `src/commands/` 内置命令库（随 exe 发布，启动自动同步到本机）；
+   大工具改本机 `tools.json`（不进项目）。广播站只做
+   `校验参数 → 填模板 → 直接 argv 执行（不经 shell）→ 收 {code,msg,result} → 回执`。
+   **统一输出结构 `{code, msg, result}`**（result 可为 null），`ok` = `code==0`。
 5. **没有输入层**：键鼠手势 / 触发规则都在项目外（外部客户端调 `/api/actions/invoke` 即可）。
 6. **零额外依赖**：只用 `serde` + `serde_json`，HTTP 自己写（线程/连接，长轮询 + SSE）。
 
@@ -203,12 +204,13 @@ broadcast_station/
 │   ├── hub.rs                 中心服务：设备注册、指令下发、回执聚合、SSE
 │   ├── console.html           控制台 UI（内嵌，响应式）
 │   ├── agent.rs               终端：join / report / 长轮询 / 执行 / 回执
-│   ├── tools.rs               参数校验 + argv 执行 + 内置命令同步
+│   ├── tools.rs               参数校验 + argv 执行 + 统一 {code,msg,result} + 内置命令同步
 │   ├── autostart.rs           --install 开机自启（Run 键 / LaunchAgent）
 │   └── commands/              ★ 内置命令库（一条命令一个目录，随 exe 嵌入）
-│       ├── README.md              固定格式 + 怎么加命令
+│       ├── README.md              固定格式/输出结构/跨平台约定 + 怎么加命令
 │       ├── audio.volume/          command.json + windows/set_volume.ps1
-│       └── audio.speak/           command.json + windows/speak.ps1
+│       ├── audio.speak/           command.json + windows/speak.ps1
+│       └── display.brightness/    command.json + windows/ set_brightness.ps1 · macos/ brightness.sh+swift · linux/ brightness.sh
 ├── build.rs                   把 src/commands/ 嵌进 exe
 ├── docs/                      设计文档与 API 说明
 ├── data/                      示例配置（config.example.json）
@@ -225,7 +227,7 @@ broadcast_station/
 
 ```
 src/commands/audio.volume/
-├── command.json                desc / params / exec（按平台）/ timeout_ms
+├── command.json                desc / params（统一）/ exec（按平台）/ timeout_ms
 └── windows/set_volume.ps1      该命令的脚本（用 {CMD_DIR} 引用）
 ```
 
@@ -234,11 +236,16 @@ src/commands/audio.volume/
   `~/.broadcast_station/tools/<action>/` → 终端开箱即用
 - 内置命令**覆盖同名条目**；本机自己加的其它 action 保留（大功能/第三方工具走这条，
   只改那台的 `tools.json`，不进项目）
-- 当前内置：`audio.volume`（音量）、`audio.speak`（朗读）—— 完整格式和加新命令的步骤见
-  [`src/commands/README.md`](src/commands/README.md)
+- **参数统一**（`params` 声明一次、站内校验）· **输出统一** `{code,msg,result}`
+  （0 成功 / >0 命令自己的 / <0 站错误码 -1..-6，`result` 可为 null）· **跨平台优先**
+  （能三端通用就写数组，必须分端写按平台对象 + `<平台>/` 子目录；做不了的平台省略 → `-4`）
+- 当前内置：`audio.volume`（音量）、`audio.speak`（朗读）、
+  `display.brightness`（亮度 0-100，可按屏幕：`screen` = `all`/序号/设备名/友好名）
+  完整格式与加新命令步骤见 [`src/commands/README.md`](src/commands/README.md)
 
 ## 尚未做
 
+- 控制台里的亮度面板（命令 `display.brightness` 已可用：curl / CLI `--action display.brightness -params '{"level":50,"screen":"all"}'`）
 - 托盘图标 / 一键打开控制台（现在直接浏览器访问 URL）
 - 鉴权 / 邀请码（当前无鉴权）
-- 屏幕管理、进程管理、待办事项等模块
+- 进程管理、待办事项等模块

@@ -43,7 +43,8 @@ hub 监听 `listen`（默认 `0.0.0.0:45790`）。所有请求/响应都是 JSON
   { "command_id": "752390c58b99cee5", "action": "audio.volume",
     "params": { "level": 40 }, "at": 1797452380439, "expect": 3,
     "results": [
-      { "device_id": "7f9a...", "name": "sun", "ok": true, "output": "volume=40", "ms": 441, "error": "" }
+      { "device_id": "7f9a...", "name": "sun", "ok": true, "code": 0, "msg": "ok",
+        "result": { "volume": 40 }, "ms": 441 }
     ] }
 ]}
 ```
@@ -91,24 +92,31 @@ data: {"type":"command","record":{…同 history 里的单条记录…}}
 ```json
 { "ok": true, "command_id": "752390c58b99cee5", "pending": 0,
   "results": [
-    { "device_id": "7f9a70e455dc", "name": "sun",   "ok": true,  "output": "volume=40", "ms": 441, "error": "" },
-    { "device_id": "b2d1...",      "name": "comet", "ok": false, "output": "", "ms": 0,
-      "error": "not_supported" }
+    { "device_id": "7f9a70e455dc", "name": "sun", "ok": true,
+      "code": 0, "msg": "ok", "result": { "volume": 40 }, "ms": 441 },
+    { "device_id": "b2d1...", "name": "comet", "ok": false,
+      "code": -4, "msg": "not_supported", "result": null, "ms": 0 }
   ] }
 ```
 
 - `pending`：`wait_ms` 内还没到的回执数；晚到的回执会补进历史记录并通过 SSE 推送。
 - `targets` 里没有任何有效目标 → `400 {"ok":false,"error":"no_targets"}`。
 - 缺少 `action` → `400 {"ok":false,"error":"missing action"}`。
+- 每条结果统一是 **`{ code, msg, result }`**（`ok` = `code == 0`；`result` 可为 `null`），
+  额外带 `device_id / name / ms` 方便聚合。
 
-### 结果里的 `error` 取值
+### 结果里的 `code` / `msg`
 
-| 值 | 含义 |
-|---|---|
-| `offline` | 目标设备超过 25s 没心跳 |
-| `not_supported` | 目标的 `tools.json` 里没有这个 action |
-| `unknown_device` | 这个 id / 名字不在设备表里 |
-| 其他文本 | 工具自己报的错：`退出码 Some(3): …`、`执行超时（5000ms）`、`param 校验失败…` 等 |
+| code | `msg` | 含义 |
+|---|---|---|
+| `0` | `ok` / 命令自己的 | 成功 |
+| `>0` | 文本 | 命令自己返回的非零码（或进程退出码；没按格式输出时 msg = 输出文本） |
+| `-1` | 文本 | 启动进程失败 / 内部错误 |
+| `-2` | 文本 | 参数校验失败（缺参、超范围、未声明参数） |
+| `-3` | `执行超时（Nms）` | 超时（杀掉子进程） |
+| `-4` | `not_supported` / `…当前平台没有定义 exec` | 该台没有这个 action / 平台未实现 |
+| `-5` | `offline` | 目标设备超过 25s 没心跳 |
+| `-6` | `unknown_device` | 这个 id / 名字不在设备表里 |
 
 ---
 
@@ -144,9 +152,10 @@ agent 每 8s 调一次，用于更新能力 / 名字 / 在线状态。
 ### `POST /api/agent/result`
 ```json
 { "command_id": "…", "device_id": "7f9a70e455dc",
-  "ok": true, "output": "volume=40", "error": "", "ms": 441 }
+  "code": 0, "msg": "ok", "result": { "volume": 40 }, "ms": 441 }
 → { "ok": true }
 ```
+（兼容只发 `ok` / `output` / `error` 的旧格式，hub 会归一化。）
 结果追加进对应记录、唤醒在等回执的 `/api/actions/invoke`、并向 SSE 推一条 `command`。
 
 ---
