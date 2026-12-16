@@ -1,0 +1,15 @@
+{
+  "desc": "用系统语音朗读一段文字",
+  "params": {
+    "text": { "type": "string", "max_len": 1000 }
+  },
+  "timeout_ms": 120000,
+  "exec": {
+    "windows": [
+      "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+      "-File", "{CMD_DIR}/windows/speak.ps1", "{text}"
+    ],
+    "macos": ["say", "{text}"],
+    "linux": ["spd-say", "{text}"]
+  }
+}

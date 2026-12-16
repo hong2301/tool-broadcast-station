@@ -1,0 +1,15 @@
+{
+  "desc": "设置系统音量（0-100）",
+  "params": {
+    "level": { "type": "int", "min": 0, "max": 100 }
+  },
+  "timeout_ms": 15000,
+  "exec": {
+    "windows": [
+      "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+      "-File", "{CMD_DIR}/windows/set_volume.ps1", "{level}"
+    ],
+    "macos": ["osascript", "-e", "set volume output volume {level}"],
+    "linux": ["amixer", "-q", "sset", "Master", "{level}%"]
+  }
+}

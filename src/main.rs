@@ -114,7 +114,7 @@ fn main() {
         return;
     }
 
-    let _ = tools::ensure_default();
+    let _ = tools::sync_builtin();
 
     if f.has("devices") {
         let base = api_base(&cfg);
@@ -205,8 +205,8 @@ fn do_init(f: &Flags) {
         eprintln!("写配置失败: {e}");
         std::process::exit(1);
     }
-    if let Err(e) = tools::ensure_default() {
-        eprintln!("写默认 tools.json 失败: {e}");
+    if let Err(e) = tools::sync_builtin() {
+        eprintln!("同步内置命令库失败: {e}");
     }
 
     println!("已写入配置");

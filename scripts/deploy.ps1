@@ -4,10 +4,10 @@
 #
 # 用法（PowerShell）：
 #   # comet（中心 hub，部署到 C:/Program Files/broadcast_station）
-#   powershell -NoProfile -ExecutionPolicy Bypass -File deploy.ps1 -Role hub -Name comet -Target "C:/Program Files/broadcast_station"
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/deploy.ps1 -Role hub -Name comet -Target "C:/Program Files/broadcast_station"
 #
 #   # sun（终端 agent，部署到 D:/Program Files/broadcast_station）
-#   powershell -NoProfile -ExecutionPolicy Bypass -File deploy.ps1 -Role agent -Name sun -Hub http://192.168.31.238:45790
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/deploy.ps1 -Role agent -Name sun -Hub http://192.168.31.238:45790
 #
 # 说明：
 # - 已存在 ~/.broadcast_station/config.json 时默认保留配置（不重新 init），要覆盖加 -Force
@@ -24,7 +24,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $Source) { $Source = Join-Path $PSScriptRoot "dist/broadcast_station.exe" }
+if (-not $Source) { $Source = Join-Path $PSScriptRoot "..\dist\broadcast_station.exe" }
 if (-not (Test-Path $Source)) { throw "找不到 exe: $Source" }
 New-Item -ItemType Directory -Force -Path $Target | Out-Null
 $dest = Join-Path $Target "broadcast_station.exe"

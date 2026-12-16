@@ -158,9 +158,9 @@ Windows 一键部署（停旧进程 → 拷 exe → init → --install → 启�
 
 ```powershell
 # comet（hub）
-powershell -NoProfile -ExecutionPolicy Bypass -File deploy.ps1 -Role hub -Name comet -Target "C:/Program Files/broadcast_station"
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/deploy.ps1 -Role hub -Name comet -Target "C:/Program Files/broadcast_station"
 # sun（agent）
-powershell -NoProfile -ExecutionPolicy Bypass -File deploy.ps1 -Role agent -Name sun -Hub http://192.168.31.238:45790
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/deploy.ps1 -Role agent -Name sun -Hub http://192.168.31.238:45790
 # （已有 config.json 时默认保留不重新 init，要重设加 -Force）
 ```
 
@@ -195,21 +195,47 @@ broadcast_station --init --role agent --hub http://192.168.31.238:45790 --name s
 
 ```
 broadcast_station/
-├── src/
-│   ├── main.rs        入口 / CLI
-│   ├── config.rs      配置 + 路径（个人目录 / exe 同级日志）
-│   ├── util.rs        时间 / 日志 / gen_id
-│   ├── http.rs        极简 HTTP 服务端 + 客户端（含 SSE、长轮询）
-│   ├── hub.rs         中心服务：设备注册、指令下发、回执聚合、SSE
-│   ├── console.html   控制台 UI（内嵌，响应式）
-│   ├── agent.rs       终端：join / report / 长轮询 / 执行 / 回执
-│   └── tools.rs       tools.json 白名单 + 参数校验 + argv 执行（默认脚本）
-├── docs/              设计文档与 API 说明
-├── legacy/v0.1/       旧版（UDP 事件总线 + lock），已不参与编译
-└── dist/              打包产物
+├── src/                       源码
+│   ├── main.rs                入口 / CLI
+│   ├── config.rs              配置 + 路径（个人目录 / exe 同级日志）
+│   ├── util.rs                时间 / 日志 / gen_id
+│   ├── http.rs                极简 HTTP 服务端 + 客户端（含 SSE、长轮询）
+│   ├── hub.rs                 中心服务：设备注册、指令下发、回执聚合、SSE
+│   ├── console.html           控制台 UI（内嵌，响应式）
+│   ├── agent.rs               终端：join / report / 长轮询 / 执行 / 回执
+│   ├── tools.rs               参数校验 + argv 执行 + 内置命令同步
+│   ├── autostart.rs           --install 开机自启（Run 键 / LaunchAgent）
+│   └── commands/              ★ 内置命令库（一条命令一个目录，随 exe 嵌入）
+│       ├── README.md              固定格式 + 怎么加命令
+│       ├── audio.volume/          command.json + windows/set_volume.ps1
+│       └── audio.speak/           command.json + windows/speak.ps1
+├── build.rs                   把 src/commands/ 嵌进 exe
+├── docs/                      设计文档与 API 说明
+├── data/                      示例配置（config.example.json）
+├── scripts/                   部署脚本（deploy.ps1）
+├── legacy/v0.1/               旧版（UDP 事件总线 + lock），已不参与编译
+└── dist/                      打包产物
 ```
 
-`legacy/`、`deploy.ps1`、`dist/config.json` 是旧 v0.1 留下的，可删。
+`legacy/` 是旧 v0.1 留下的，可删。
+
+## 内置命令库（`src/commands/`）
+
+小功能由**广播站自己维护**，放 `src/commands/<action>/`（一条命令一个目录）：
+
+```
+src/commands/audio.volume/
+├── command.json                desc / params / exec（按平台）/ timeout_ms
+└── windows/set_volume.ps1      该命令的脚本（用 {CMD_DIR} 引用）
+```
+
+- 编译时 `build.rs` 把 `src/commands/` **整个嵌进 exe** → 部署只拷 exe
+- 启动时 `sync_builtin()` 把它们写进本机 `~/.broadcast_station/tools.json` +
+  `~/.broadcast_station/tools/<action>/` → 终端开箱即用
+- 内置命令**覆盖同名条目**；本机自己加的其它 action 保留（大功能/第三方工具走这条，
+  只改那台的 `tools.json`，不进项目）
+- 当前内置：`audio.volume`（音量）、`audio.speak`（朗读）—— 完整格式和加新命令的步骤见
+  [`src/commands/README.md`](src/commands/README.md)
 
 ## 尚未做
 

@@ -1,11 +1,16 @@
 //! 工具（可执行命令）层。
 //!
-//! 设计约束：**具体的工具实现不在广播站源码里维护**，而是放在本机
-//! `<config_dir>/tools.json`（可执行的命令白名单）+ 它引用的脚本。
-//! 广播站只负责：校验参数 → 把模板里的 `{param}` 替换掉 → 以 argv 方式直接
-//! 执行（**不经过 shell**）→ 收集 stdout/stderr → 回执。
+//! 两层能力，共用同一套格式和一个名字空间：
 //!
-//! 所以「加一个能力」= 改本机 tools.json，不用改广播站、不用重新编译。
+//! 1. **内置命令库**（`src/commands/`，随 exe 发布）：广播站自己维护的小功能
+//!    （`audio.volume`、`audio.speak`…）。编译时被 `build.rs` 整个嵌入 exe，
+//!    启动时 `sync_builtin()` 把它们写进本机 `tools.json` + `tools/<action>/`，
+//!    终端开箱即用。
+//! 2. **本机自定义命令**（直接改 `<config_dir>/tools.json`）：大功能 / 第三方工具
+//!    由各自部署在本机，广播站只按这张白名单执行。
+//!
+//! 执行约束：校验参数（声明过的类型/范围）→ 填模板 → **直接 argv 执行（不经 shell）**
+//! → 收 stdout/stderr → 超时杀进程 → 回执。能执行什么完全由本机 `tools.json` 决定。
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -15,6 +20,8 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+include!(concat!(env!("OUT_DIR"), "/builtin_commands.rs"));
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Tool {
     #[serde(default)]
@@ -22,14 +29,40 @@ pub struct Tool {
     /// 参数声明：{"level": {"type":"int","min":0,"max":100}}
     #[serde(default)]
     pub params: Map<String, Value>,
-    /// 命令模板，argv 数组；元素里可含 `{param}` 占位符
-    pub exec: Vec<String>,
+    /// 命令模板：argv 数组，或按平台的对象 {"windows":[...],"macos":[...],"linux":[...],"default":[...]}
+    pub exec: Value,
     #[serde(default = "default_timeout")]
     pub timeout_ms: u64,
 }
 
 fn default_timeout() -> u64 {
     10_000
+}
+
+impl Tool {
+    /// 把 exec（数组 / 按平台对象）解析成当前平台的 argv
+    fn exec_argv(&self) -> Vec<String> {
+        fn from_val(v: &Value) -> Vec<String> {
+            v.as_array()
+                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                .unwrap_or_default()
+        }
+        match &self.exec {
+            Value::Array(_) => from_val(&self.exec),
+            Value::Object(m) => {
+                for key in [std::env::consts::OS, "default"] {
+                    if let Some(v) = m.get(key) {
+                        let a = from_val(v);
+                        if !a.is_empty() {
+                            return a;
+                        }
+                    }
+                }
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
+    }
 }
 
 pub fn tools_dir() -> PathBuf {
@@ -70,115 +103,51 @@ pub fn describe(tools: &HashMap<String, Tool>) -> Vec<Value> {
     out
 }
 
-/// 首次运行生成默认 tools.json + 脚本。已存在则不动。
-pub fn ensure_default() -> std::io::Result<()> {
+/// 启动时把 exe 内置的命令库（`src/commands/`）装到本机。
+///
+/// 合并规则：内置命令覆盖同名条目（内置归广播站维护，想改就复制成新 action 名）；
+/// 本机自己加的其它 action 保留不动；内容没变不重写文件。
+pub fn sync_builtin() -> std::io::Result<()> {
     let p = crate::config::tools_path();
-    if p.exists() {
-        return Ok(());
-    }
-    let dir = tools_dir();
-    let d = dir.to_string_lossy().replace('\\', "/");
-
-    let v = if cfg!(target_os = "windows") {
-        // 两个 PowerShell 脚本（纯 ASCII，中文只通过参数传，避免编码问题）
-        std::fs::write(dir.join("set_volume.ps1"), WIN_SET_VOLUME)?;
-        std::fs::write(dir.join("speak.ps1"), WIN_SPEAK)?;
-        json!({
-            "audio.volume": {
-                "desc": "设置系统音量（0-100）",
-                "params": { "level": { "type": "int", "min": 0, "max": 100 } },
-                "exec": ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                         "-File", format!("{d}/set_volume.ps1"), "{level}"],
-                "timeout_ms": 15000
-            },
-            "audio.speak": {
-                "desc": "用系统语音朗读一段文字",
-                "params": { "text": { "type": "string", "max_len": 1000 } },
-                "exec": ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                         "-File", format!("{d}/speak.ps1"), "{text}"],
-                "timeout_ms": 120000
-            }
-        })
-    } else if cfg!(target_os = "macos") {
-        json!({
-            "audio.volume": {
-                "desc": "设置系统音量（0-100）",
-                "params": { "level": { "type": "int", "min": 0, "max": 100 } },
-                "exec": ["osascript", "-e", "set volume output volume {level}"],
-                "timeout_ms": 5000
-            },
-            "audio.speak": {
-                "desc": "用系统语音朗读一段文字",
-                "params": { "text": { "type": "string", "max_len": 1000 } },
-                "exec": ["say", "{text}"],
-                "timeout_ms": 120000
-            }
-        })
-    } else {
-        json!({})
+    let mut map: Map<String, Value> = match std::fs::read_to_string(&p) {
+        Ok(s) => serde_json::from_str::<Value>(s.trim_start_matches('\u{feff}'))
+            .ok()
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default(),
+        Err(_) => Map::new(),
     };
-    std::fs::write(p, serde_json::to_string_pretty(&v).unwrap_or_default())
-}
 
-// --- Windows 脚本（ASCII only）--------------------------------------------
+    let mut changed = false;
+    for b in BUILTINS {
+        // 资源文件（脚本等）落到 <config_dir>/tools/<action>/
+        let dir = tools_dir().join(b.action);
+        for (rel, content) in b.files {
+            let fp = dir.join(rel);
+            if let Some(parent) = fp.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let same = std::fs::read_to_string(&fp)
+                .map(|cur| cur == *content)
+                .unwrap_or(false);
+            if !same {
+                std::fs::write(&fp, content)?;
+            }
+        }
+        if let Ok(v) = serde_json::from_str::<Value>(b.manifest) {
+            let prev = map.get(b.action).cloned();
+            if prev.as_ref() != Some(&v) {
+                map.insert(b.action.to_string(), v);
+                changed = true;
+            }
+        }
+    }
 
-const WIN_SET_VOLUME: &str = r#"param([int]$Level)
-$Level = [Math]::Max(0, [Math]::Min(100, $Level))
-$code = @'
-using System;
-using System.Runtime.InteropServices;
-[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IAudioEndpointVolume {
-    int f0(); int f1(); int f2(); int f3();
-    int SetMasterVolumeLevelScalar(float fLevel, Guid pguidEventContext);
-    int f5();
-    int GetMasterVolumeLevelScalar(out float pfLevel);
-    int f7(); int f8(); int f9(); int f10();
-    int SetMute(bool bMute, Guid pguidEventContext);
-    int GetMute(out bool pbMute);
-}
-[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDevice {
-    int Activate(ref Guid id, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object a);
-}
-[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMMDeviceEnumerator {
-    int f0();
-    int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
-}
-[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-class MMDeviceEnumeratorComObject { }
-public class BsAudio {
-    static IAudioEndpointVolume Vol() {
-        var enumerator = new MMDeviceEnumeratorComObject() as IMMDeviceEnumerator;
-        IMMDevice dev = null;
-        Marshal.ThrowExceptionForHR(enumerator.GetDefaultAudioEndpoint(0, 1, out dev));
-        var epvid = typeof(IAudioEndpointVolume).GUID;
-        object o = null;
-        Marshal.ThrowExceptionForHR(dev.Activate(ref epvid, 23, IntPtr.Zero, out o));
-        return o as IAudioEndpointVolume;
+    if changed || !p.exists() {
+        let body = serde_json::to_string_pretty(&Value::Object(map)).unwrap_or_default();
+        std::fs::write(&p, body)?;
     }
-    public static void Set(float v) {
-        Marshal.ThrowExceptionForHR(Vol().SetMasterVolumeLevelScalar(v, Guid.Empty));
-    }
-    public static float Get() {
-        float v;
-        Marshal.ThrowExceptionForHR(Vol().GetMasterVolumeLevelScalar(out v));
-        return v;
-    }
+    Ok(())
 }
-'@
-Add-Type -TypeDefinition $code
-[BsAudio]::Set($Level / 100.0)
-Write-Output ("volume=" + $Level)
-"#;
-
-const WIN_SPEAK: &str = r#"param([string]$Text)
-Add-Type -AssemblyName System.Speech
-$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
-$s.Speak($Text)
-Write-Output "spoken"
-"#;
 
 // --- 参数校验 -------------------------------------------------------------
 
@@ -265,13 +234,19 @@ pub fn exec(action: &str, params: &Value) -> Result<String, String> {
     let tool = tools.get(action).ok_or_else(|| format!("本机没有工具: {action}"))?;
     validate(action, tool, params)?;
 
-    let argv: Vec<String> = tool
-        .exec
+    let cmd_dir = tools_dir().join(action).to_string_lossy().replace('\\', "/");
+    let tools_base = tools_dir().to_string_lossy().replace('\\', "/");
+    let template = tool.exec_argv();
+    if template.is_empty() {
+        return Err(format!("{action}: 当前平台({})没有定义 exec", std::env::consts::OS));
+    }
+    let argv: Vec<String> = template
         .iter()
-        .map(|t| interpolate(t, params))
+        .map(|t| t.replace("{CMD_DIR}", &cmd_dir).replace("{TOOLS_DIR}", &tools_base))
+        .map(|t| interpolate(&t, params))
         .collect::<Result<_, _>>()?;
-    if argv.is_empty() || argv[0].trim().is_empty() {
-        return Err("tools.json 里 exec 为空".into());
+    if argv[0].trim().is_empty() {
+        return Err("exec 首个元素为空".into());
     }
     run_argv(&argv, tool.timeout_ms)
 }
