@@ -200,7 +200,7 @@ fn handle_conn(mut stream: TcpStream, handler: Handler) {
 
 fn write_plain(stream: &mut TcpStream, code: u16, ctype: &str, body: &[u8]) {
     let head = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store, no-cache, must-revalidate, max-age=0\r\nPragma: no-cache\r\nExpires: 0\r\nConnection: close\r\n\r\n",
         code,
         reason(code),
         ctype,

@@ -18,6 +18,24 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 const CONSOLE_HTML: &str = include_str!("console.html");
+const ICON_ICO: &[u8] = include_bytes!("assets/favicon.ico");
+const ICON_16: &[u8] = include_bytes!("assets/icon-16.png");
+const ICON_32: &[u8] = include_bytes!("assets/icon-32.png");
+const ICON_180: &[u8] = include_bytes!("assets/icon-180.png");
+
+/// 控制台 HTML：
+/// - debug 版（cargo build / cargo run）：**每次从磁盘读 `src/console.html`** → 改完刷新浏览器就生效，不用重编译
+/// - release 版：编译时内嵌的那份（单 exe 部署）
+fn console_html() -> Vec<u8> {
+    #[cfg(debug_assertions)]
+    {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/console.html");
+        if let Ok(s) = std::fs::read_to_string(&p) {
+            return s.into_bytes();
+        }
+    }
+    CONSOLE_HTML.as_bytes().to_vec()
+}
 /// 超过这个时间没收到 poll/report 就认为离线
 const ONLINE_WINDOW_MS: u64 = 25_000;
 const HISTORY_MAX: usize = 100;
@@ -86,6 +104,8 @@ impl Hub {
     pub fn new(name: &str) -> Arc<Hub> {
         let (last, device_last) = Inner::load_state(&state_path());
         let inner = Inner { last, device_last, ..Inner::default() };
+        #[cfg(debug_assertions)]
+        log("debug 构建：控制台 HTML 从 src/console.html 实时读取（改完刷新即可，不用重编译）");
         Arc::new(Hub {
             name: name.to_string(),
             started: now_ms(),
@@ -112,7 +132,15 @@ impl Hub {
     fn route(&self, req: &Request) -> Reply {
         match (req.method.as_str(), req.path.as_str()) {
             ("GET", "/") | ("GET", "/console") => {
-                Reply::Bytes(200, "text/html; charset=utf-8", CONSOLE_HTML.as_bytes().to_vec())
+                Reply::Bytes(200, "text/html; charset=utf-8", console_html())
+            }
+            ("GET", "/favicon.ico") | ("GET", "/icon.ico") => {
+                Reply::Bytes(200, "image/x-icon", ICON_ICO.to_vec())
+            }
+            ("GET", "/icon-16.png") => Reply::Bytes(200, "image/png", ICON_16.to_vec()),
+            ("GET", "/icon-32.png") => Reply::Bytes(200, "image/png", ICON_32.to_vec()),
+            ("GET", "/icon-180.png") | ("GET", "/apple-touch-icon.png") => {
+                Reply::Bytes(200, "image/png", ICON_180.to_vec())
             }
             ("GET", "/api/status") => self.status(),
             ("GET", "/api/devices") => {

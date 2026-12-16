@@ -156,6 +156,18 @@ cargo build --release
 cp target/release/broadcast_station.exe dist/
 ```
 
+### 调试（debug 构建）
+
+- `cargo build`（debug）后，`GET /` **每次从磁盘读 `src/console.html`** → 改 HTML 刷新浏览器就生效，不用重新编译
+  （release 版才用编译时内嵌的 HTML，保证单 exe 部署）
+- 本地调试起一个临时 hub，别动生产的 comet：
+  `BROADCAST_HOME=<临时目录> ./target/debug/broadcast_station.exe --init --role hub --port 45899`
+- 所有响应带 `Cache-Control: no-store`，不会出现“改了代码刷新还是旧页”
+- 手机端（按 `docs` 里的 iOS Web 实践）：`apple-mobile-web-app-capable`、`viewport-fit=cover` +
+  `env(safe-area-inset-*)`、`100dvh`、`apple-touch-icon` 180×180 不透明；
+  图标路由：`/icon-16.png` `/icon-32.png` `/icon-180.png` `/icon.ico` `/favicon.ico` `/apple-touch-icon.png`
+- Logo / 图标源文件在 `src/assets/`（`logo.svg` + `icon-16/32/64/180.png` + `favicon.ico` 多尺寸）
+
 Windows 一键部署（停旧进程 → 拷 exe → init → --install → 启动）：
 
 ```powershell
@@ -207,6 +219,7 @@ broadcast_station/
 │   ├── agent.rs               终端：join / report / 长轮询 / 执行 / 回执
 │   ├── tools.rs               参数校验 + argv 执行 + 统一 {code,msg,result} + 内置命令同步
 │   ├── autostart.rs           --install 开机自启（Run 键 / LaunchAgent）
+│   ├── assets/                logo.svg + icon-16/32/64/180.png + favicon.ico（内嵌体现）
 │   └── commands/              ★ 内置命令库（一条命令一个目录，随 exe 嵌入）
 │       ├── README.md              固定格式/输出结构/跨平台约定 + 怎么加命令
 │       ├── audio.volume/          command.json + windows/set_volume.ps1

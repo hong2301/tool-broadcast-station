@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="180" height="180">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b2b4d"/>
+      <stop offset="1" stop-color="#0b1120"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.6" r="0.52">
+      <stop offset="0" stop-color="#2654af" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#2654af" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="180" height="180" fill="url(#bg)"/>
+  <rect width="180" height="180" fill="url(#glow)"/>
+
+  <!-- 信号弧（向上两圈） -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M33.1 79 A63.9 63.9 0 0 1 146.9 79" stroke="#467ee1" stroke-width="11.2"/>
+    <path d="M55.5 90.4 A38.7 38.7 0 0 1 124.5 90.4" stroke="#62a0ff" stroke-width="12.6"/>
+  </g>
+
+  <!-- 终端横线 + 三个终端点 -->
+  <rect x="42.3" y="148.9" width="95.4" height="5.4" rx="2.7" fill="#2f4c7e"/>
+  <circle cx="54" cy="151.6" r="6.8" fill="#78a5f0"/>
+  <circle cx="90" cy="151.6" r="7.9" fill="#9cc4ff"/>
+  <circle cx="126" cy="151.6" r="6.8" fill="#78a5f0"/>
+
+  <!-- 中心 hub 圆点 -->
+  <circle cx="90" cy="110.2" r="21.6" fill="#14264e" opacity="0.86"/>
+  <circle cx="90" cy="108" r="19.4" fill="#6aa8ff"/>
+  <circle cx="90" cy="108" r="11.3" fill="#a8d0ff"/>
+  <circle cx="86.5" cy="103.7" r="5.8" fill="#e8f3ff"/>
+</svg>
