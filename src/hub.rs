@@ -305,19 +305,31 @@ impl Hub {
                 "device_id": did, "name": dname, "ok": ok,
                 "code": code, "msg": msg, "result": result, "ms": ms
             });
-            // 成功的结果 → 记住这台设备这个参数的最后一个值（控制台展示用）
+            // 成功的结果 → 记住这台设备这个参数的最后一个值（控制台展示用）；quiet 不记
+            let quiet = inner
+                .records
+                .get(&cid)
+                .and_then(|r| r.get("quiet"))
+                .and_then(|x| x.as_bool())
+                .unwrap_or(false);
             let mut action_opt: Option<String> = None;
             let mut params_opt: Option<Value> = None;
-            if let Some(rec) = inner.records.get(&cid) {
-                action_opt = rec.get("action").and_then(|x| x.as_str()).map(|s| s.to_string());
-                params_opt = rec.get("params").cloned();
-            }
-            let rec_ev = inner.records.get_mut(&cid).map(|rec| {
-                if let Some(arr) = rec.get_mut("results").and_then(|x| x.as_array_mut()) {
-                    arr.push(item);
+            if !quiet {
+                if let Some(rec) = inner.records.get(&cid) {
+                    action_opt = rec.get("action").and_then(|x| x.as_str()).map(|s| s.to_string());
+                    params_opt = rec.get("params").cloned();
                 }
-                rec.clone()
-            });
+            }
+            let rec_ev = {
+                let pushed = inner.records.get_mut(&cid).map(|rec| {
+                    if let Some(arr) = rec.get_mut("results").and_then(|x| x.as_array_mut()) {
+                        arr.push(item);
+                    }
+                    rec.clone()
+                });
+                // quiet 查询仍要落进 results（等待方靠它唤醒），但不推 SSE
+                if quiet { None } else { pushed }
+            };
             let mut snap = None;
             if ok {
                 if let (Some(a), Some(p)) = (action_opt, params_opt) {
@@ -350,6 +362,8 @@ impl Hub {
         let targets = v.get("targets").cloned().unwrap_or(json!("all"));
         let cmd_id = gen_id(16);
         let now = now_ms();
+        // quiet=true：查询型动作（如 display.screens），不计入历史/记忆、不推 SSE
+        let quiet = v.get("quiet").and_then(|x| x.as_bool()).unwrap_or(false);
 
         let (expect, rec, state_snap) = {
             let mut inner = self.inner.lock().unwrap();
@@ -420,13 +434,15 @@ impl Hub {
             let expect = ids.len();
             let rec = json!({
                 "command_id": cmd_id, "action": action, "params": params,
-                "at": now, "results": initial, "expect": expect
+                "at": now, "results": initial, "expect": expect, "quiet": quiet
             });
             inner.records.insert(cmd_id.clone(), rec.clone());
-            inner.order.push_front(cmd_id.clone());
-            while inner.order.len() > HISTORY_MAX {
-                if let Some(old) = inner.order.pop_back() {
-                    inner.records.remove(&old);
+            if !quiet {
+                inner.order.push_front(cmd_id.clone());
+                while inner.order.len() > HISTORY_MAX {
+                    if let Some(old) = inner.order.pop_back() {
+                        inner.records.remove(&old);
+                    }
                 }
             }
             for id in &valid {
@@ -436,19 +452,27 @@ impl Hub {
                     params: params.clone(),
                 });
             }
-            // 记住“上一次用的参数和目标”（控制台刷新后恢复）
-            let valid_ids: Vec<Value> = valid.iter().map(|s| json!(s)).collect();
-            inner.last.insert(
-                action.clone(),
-                json!({"params": params, "targets": valid_ids, "at": now}),
-            );
-            let snap = (inner.last.clone(), inner.device_last.clone());
+            // 记住“上一次用的参数和目标”（控制台刷新后恢复）；quiet 不记
+            let snap = if quiet {
+                None
+            } else {
+                let valid_ids: Vec<Value> = valid.iter().map(|s| json!(s)).collect();
+                inner.last.insert(
+                    action.clone(),
+                    json!({"params": params, "targets": valid_ids, "at": now}),
+                );
+                Some((inner.last.clone(), inner.device_last.clone()))
+            };
             (expect, rec, snap)
         };
 
         self.cv.notify_all();
-        self.broadcast(&json!({"type": "command", "record": rec}));
-        self.save_and_push_state(&state_snap.0, &state_snap.1);
+        if !quiet {
+            self.broadcast(&json!({"type": "command", "record": rec}));
+            if let Some((l, d)) = &state_snap {
+                self.save_and_push_state(l, d);
+            }
+        }
 
         // 等回执（最多 wait_ms，超了就返回已到的 + pending）
         let deadline = now_ms() + wait_ms;

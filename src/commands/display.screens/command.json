@@ -1,0 +1,13 @@
+{
+  "desc": "列出屏幕（序号/设备名/名称/是否可控/当前亮度）",
+  "params": {},
+  "timeout_ms": 25000,
+  "exec": {
+    "windows": [
+      "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+      "-File", "{CMD_DIR}/windows/list_screens.ps1"
+    ],
+    "macos": ["sh", "{CMD_DIR}/macos/screens.sh"],
+    "linux": ["sh", "{CMD_DIR}/linux/screens.sh"]
+  }
+}

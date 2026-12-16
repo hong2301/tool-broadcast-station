@@ -2,10 +2,11 @@ import Foundation
 import CoreGraphics
 import Darwin
 
-// 用法: swift brightness.swift <0-100> [all|<index>|<displayID>]
+// 用法:
+//   swift brightness.swift list                        → 列全部屏 {"code":0,...,"screens":[...]}
+//   swift brightness.swift <0-100> [all|<index>|<displayID>] → 设亮度
 // 用私有框架 DisplayServices 设内置屏绝对亮度（不需要装任何工具）。
 // 输出统一 JSON: {"code":0,"msg":"ok","result":{"screens":[...]}}
-// screen 找不到时: {"code":4,"msg":"screen not found: ...","result":{"screens":[全部屏清单]}}
 
 func out(_ obj: [String: Any]) {
     if let data = try? JSONSerialization.data(withJSONObject: obj, options: []),
@@ -17,12 +18,7 @@ func out(_ obj: [String: Any]) {
 }
 
 let args = CommandLine.arguments
-guard args.count >= 2, let lvl = Double(args[1]) else {
-    out(["code": -2, "msg": "bad level", "result": NSNull()])
-    exit(0)
-}
-let screenArg = args.count >= 3 ? args[2] : "all"
-let value = Float(max(0.0, min(100.0, lvl)) / 100.0)
+let isList = args.count >= 2 && args[1] == "list"
 
 typealias SetFn = @convention(c) (CGDirectDisplayID, Float) -> Int32
 typealias GetFn = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
@@ -49,7 +45,7 @@ func readLevel(_ d: CGDirectDisplayID) -> Int? {
     return nil
 }
 
-// 全部屏的信息（查屏用；也是 screen 找不到时返回的清单）
+// 全部屏的信息（display.screens / 查屏用）
 var allInfo: [[String: Any]] = []
 for (i, d) in displays.enumerated() {
     let lv = readLevel(d)
@@ -62,6 +58,18 @@ for (i, d) in displays.enumerated() {
         "brightness": lv.map { $0 as Any } ?? NSNull(),
     ])
 }
+
+if isList {
+    out(["code": 0, "msg": "ok", "result": ["screens": allInfo]])
+    exit(0)
+}
+
+guard args.count >= 2, let lvl = Double(args[1]) else {
+    out(["code": -2, "msg": "bad level", "result": NSNull()])
+    exit(0)
+}
+let screenArg = args.count >= 3 ? args[2] : "all"
+let value = Float(max(0.0, min(100.0, lvl)) / 100.0)
 
 // 解析 screen: all / index(0-based) / displayID
 let sel = screenArg.trimmingCharacters(in: .whitespaces)

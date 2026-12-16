@@ -85,7 +85,9 @@ data: {"type":"command","record":{…同 history 里的单条记录…}}
 { "action": "audio.volume",
   "params": { "level": 40 },
   "targets": ["sun", "comet"],     // 或 "all"；数组元素可以是 device_id 也可以是设备名
-  "wait_ms": 3000 }                // 最多等多久回执（默认 3000，上限 15000）
+  "wait_ms": 3000,                // 最多等多久回执（默认 3000，上限 15000）
+  "quiet": false }                 // true = 查询型动作（如 display.screens）：照常返回 results，
+                                   //        但不计入历史、不改“上次参数”记忆、不推 SSE
 ```
 
 响应：

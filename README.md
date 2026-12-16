@@ -51,6 +51,7 @@ broadcast_station
 |---|---|
 | **设备列表** | 左侧（手机上是顶部横滑）：名字、在线状态、支持的工具。可勾选目标：**全选 / 清空 / 单台** |
 | **音量** | 选目标 → 拖滑块 → 应用。目标设备立刻执行 |
+| **亮度** | 选目标 → 拖滑块 → 应用。下面列出目标设备的**屏幕 chip**（名字 + 当前亮度；不受控的虚线置灰）；默认勾选所有可控屏，点 chip 可取消；应用时按设备分别发（全选屏 = `all`，只选部分 = 逐屏 `screen` 序号/设备名）；`刷新屏幕` 重新读 |
 | **播放声音** | 输入文字 → ▶ 播放 → 目标电脑用系统语音读出来 |
 | **最近操作** | 每条指令的回执聚合：哪台 ✓ / ✗（offline / not_supported / 超时…） |
 
@@ -211,6 +212,7 @@ broadcast_station/
 │       ├── audio.volume/          command.json + windows/set_volume.ps1
 │       ├── audio.speak/           command.json + windows/speak.ps1
 │       └── display.brightness/    command.json + windows/ set_brightness.ps1 · macos/ brightness.sh+swift · linux/ brightness.sh
+│       └── display.screens/       command.json + windows/list_screens.ps1 · macos/screens.sh · linux/screens.sh
 ├── build.rs                   把 src/commands/ 嵌进 exe
 ├── docs/                      设计文档与 API 说明
 ├── data/                      示例配置（config.example.json）
@@ -245,7 +247,6 @@ src/commands/audio.volume/
 
 ## 尚未做
 
-- 控制台里的亮度面板（命令 `display.brightness` 已可用：curl / CLI `--action display.brightness -params '{"level":50,"screen":"all"}'`）
 - 托盘图标 / 一键打开控制台（现在直接浏览器访问 URL）
 - 鉴权 / 邀请码（当前无鉴权）
 - 进程管理、待办事项等模块

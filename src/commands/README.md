@@ -16,10 +16,14 @@
 | `audio.speak` | 用系统语音朗读一段文字 | `text` string ≤1000 | `powershell -File windows/speak.ps1`（`System.Speech`） | `say {text}` | `spd-say {text}` |
 | `display.brightness` | 设置屏幕亮度（0-100，可按屏幕） | `level` int 0..100；`screen` string 可选（默认 `all`） | `powershell -File windows/set_brightness.ps1`：DDC/CI（VCP 0x10）逐台设→回读校验；全部不响应时回退 WMI（笔记本内置屏） | `sh windows/…/brightness.sh` → 有 `brightness` CLI 就用它，否则跑内置 `brightness.swift`（调用私有框架 `DisplayServices`） | `sh linux/brightness.sh`（`brightnessctl`，`screen` 当设备名） |
 | 亮度 `screen` 参数 | — | `all`（默认）/ 序号 `0`,`1`… / 显示名 `DISPLAY2`、`\\.\DISPLAY2` / 友好名 `Redmi Monitor`、`S2716` / 硬件码 `XMI23C3` | ✔ | 序号 / displayID（`CGDirectDisplayID`） | 设备名 |
+| `display.screens` | 列出屏幕（只读查询：序号/设备名/名称/是否可控/当前亮度） | 无 | `list_screens.ps1`：DDC/CI 枚举 + WmiMonitorID 友好名；DDC 全不响应但有 WmiMonitorBrightness（内置屏）时标 `via:"wmi"` | `screens.sh` → `brightness.swift list` | `screens.sh`：扫描 `/sys/class/backlight` |
 
 亮度只对**实际能回读的屏**算成功（回读失败 = `ok:false` + `no DDC/CI response`），
 `all` 部分成功时 `code:0, msg:"ok (partial: 1/2 screens)"`；屏幕不存在时
-`code:4` 且 `result.screens` 给出所有屏的清单（序号/名字/是否可控/当前亮度）——查屏就靠它。
+`code:4` 且 `result.screens` 给出所有屏的清单（序号/名字/是否可控/当前亮度）——查屏靠它。
+
+查询型命令（如 `display.screens`）由调用方在 `/api/actions/invoke` 里带 `"quiet": true`：
+照常返回 results，但不进“最近操作”历史、不改进度记忆、不推 SSE。
 
 > 现状备注（sun 台式机）：`\\.\DISPLAY1` = Redmi Monitor（XMI23C3，竖屏）不响应 DDC/CI
 > （`0xC0262589`，通常到显示器 OSD 里开 DDC/CI 即可）；`\\.\DISPLAY2` = HKC S2716 正常可控。
