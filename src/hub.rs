@@ -1,0 +1,484 @@
+//! 中心服务（hub）。
+//!
+//! 任意一台设备都可以把自己配成 hub（`role: "hub"`），其他设备 `role: "agent"`
+//! 连上来。hub 负责：
+//!   - 设备注册（join / report / poll 长轮询）
+//!   - 指令下发（invoke → 入队 → agent 拉走 → 回执聚合）
+//!   - 内嵌浏览器控制台（`GET /`）+ SSE 事件流
+//!
+//! 统一指令模型：`{action, params, targets}`。各端怎么执行不在 hub 里，
+//! agent 用本机 tools.json 声明的命令去跑（见 tools.rs）。
+
+use crate::http::{Handler, Reply, Request};
+use crate::util::{gen_id, log, now_ms};
+use serde_json::{json, Value};
+use std::collections::{HashMap, VecDeque};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+const CONSOLE_HTML: &str = include_str!("console.html");
+/// 超过这个时间没收到 poll/report 就认为离线
+const ONLINE_WINDOW_MS: u64 = 25_000;
+const HISTORY_MAX: usize = 100;
+
+pub struct Hub {
+    pub name: String,
+    pub started: u64,
+    inner: Mutex<Inner>,
+    cv: Condvar,
+    subs: Mutex<Vec<Sender<String>>>,
+}
+
+#[derive(Clone)]
+struct Device {
+    id: String,
+    name: String,
+    os: String,
+    tools: Vec<Value>,
+    last_seen: u64,
+}
+
+struct Queued {
+    command_id: String,
+    action: String,
+    params: Value,
+}
+
+#[derive(Default)]
+struct Inner {
+    devices: HashMap<String, Device>,
+    queues: HashMap<String, VecDeque<Queued>>,
+    /// command_id -> 记录（含聚合中的 results）
+    records: HashMap<String, Value>,
+    /// 历史顺序（新在前），只存 command_id
+    order: VecDeque<String>,
+    /// 控制台“记忆”：action -> { params, targets, at }（最后一次调用的值）
+    last: HashMap<String, Value>,
+    /// 每台设备最后一次成功的参数："device_id::action" -> params
+    device_last: HashMap<String, Value>,
+}
+
+fn state_path() -> std::path::PathBuf {
+    crate::config::config_dir().join("hub_state.json")
+}
+
+impl Inner {
+    fn load_state(path: &std::path::Path) -> (HashMap<String, Value>, HashMap<String, Value>) {
+        let empty = (HashMap::new(), HashMap::new());
+        let Ok(s) = std::fs::read_to_string(path) else {
+            return empty;
+        };
+        let Ok(v) = serde_json::from_str::<Value>(s.trim_start_matches('\u{feff}')) else {
+            return empty;
+        };
+        let parse = |k: &str| -> HashMap<String, Value> {
+            v.get(k)
+                .and_then(|x| x.as_object())
+                .map(|o| o.iter().map(|(a, b)| (a.clone(), b.clone())).collect())
+                .unwrap_or_default()
+        };
+        (parse("last"), parse("device_last"))
+    }
+}
+
+impl Hub {
+    pub fn new(name: &str) -> Arc<Hub> {
+        let (last, device_last) = Inner::load_state(&state_path());
+        let inner = Inner { last, device_last, ..Inner::default() };
+        Arc::new(Hub {
+            name: name.to_string(),
+            started: now_ms(),
+            inner: Mutex::new(inner),
+            cv: Condvar::new(),
+            subs: Mutex::new(Vec::new()),
+        })
+    }
+
+    /// 把“记忆”落盘（hub_state.json），并推给控制台
+    fn save_and_push_state(&self, last: &HashMap<String, Value>, device_last: &HashMap<String, Value>) {
+        let v = json!({"last": last, "device_last": device_last});
+        if let Err(e) = std::fs::write(state_path(), serde_json::to_string_pretty(&v).unwrap_or_default()) {
+            log(&format!("写 hub_state.json 失败: {e}"));
+        }
+        self.broadcast(&json!({"type": "state", "last": last, "device_last": device_last}));
+    }
+
+    pub fn handler(self: &Arc<Hub>) -> Handler {
+        let me = self.clone();
+        Arc::new(move |req| me.route(req))
+    }
+
+    fn route(&self, req: &Request) -> Reply {
+        match (req.method.as_str(), req.path.as_str()) {
+            ("GET", "/") | ("GET", "/console") => {
+                Reply::Bytes(200, "text/html; charset=utf-8", CONSOLE_HTML.as_bytes().to_vec())
+            }
+            ("GET", "/api/status") => self.status(),
+            ("GET", "/api/devices") => {
+                let inner = self.inner.lock().unwrap();
+                Reply::Json(200, json!({"ok": true, "devices": devices_json(&inner, now_ms())}))
+            }
+            ("GET", "/api/state") => {
+                let inner = self.inner.lock().unwrap();
+                Reply::Json(200, json!({"ok": true, "last": inner.last, "device_last": inner.device_last}))
+            }
+            ("GET", "/api/history") => {
+                let inner = self.inner.lock().unwrap();
+                let list: Vec<Value> = inner
+                    .order
+                    .iter()
+                    .filter_map(|id| inner.records.get(id).cloned())
+                    .collect();
+                Reply::Json(200, json!({"ok": true, "history": list}))
+            }
+            ("GET", "/api/events") => {
+                let (tx, rx) = channel();
+                self.subs.lock().unwrap().push(tx);
+                Reply::Sse(rx)
+            }
+            ("POST", "/api/join") => self.join(req),
+            ("POST", "/api/agent/report") => self.report(req),
+            ("GET", "/api/agent/poll") => self.poll(req),
+            ("POST", "/api/agent/result") => self.result(req),
+            ("POST", "/api/actions/invoke") => self.invoke(req),
+            _ => Reply::Json(404, json!({"ok": false, "error": "not_found"})),
+        }
+    }
+
+    fn status(&self) -> Reply {
+        let inner = self.inner.lock().unwrap();
+        let now = now_ms();
+        let total = inner.devices.len();
+        let online = inner
+            .devices
+            .values()
+            .filter(|d| now.saturating_sub(d.last_seen) < ONLINE_WINDOW_MS)
+            .count();
+        Reply::Json(
+            200,
+            json!({
+                "ok": true, "role": "hub", "name": self.name,
+                "version": env!("CARGO_PKG_VERSION"),
+                "devices": total, "online": online,
+                "uptime_s": (now - self.started) / 1000
+            }),
+        )
+    }
+
+    fn broadcast(&self, ev: &Value) {
+        let s = ev.to_string();
+        let mut subs = self.subs.lock().unwrap();
+        subs.retain(|tx| tx.send(s.clone()).is_ok());
+    }
+
+    fn broadcast_devices(&self) {
+        let ev = {
+            let inner = self.inner.lock().unwrap();
+            json!({"type": "devices", "devices": devices_json(&inner, now_ms())})
+        };
+        self.broadcast(&ev);
+    }
+
+    // ---- join / report ---------------------------------------------------
+
+    fn join(&self, req: &Request) -> Reply {
+        let v = req.json().unwrap_or(json!({}));
+        let mut id = str_field(&v, "device_id");
+        if id.is_empty() {
+            id = gen_id(12);
+        }
+        let name = {
+            let n = str_field(&v, "name");
+            if n.is_empty() { "unnamed".to_string() } else { n }
+        };
+        let os = str_field(&v, "os");
+        let tools = v.get("tools").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+        {
+            let mut inner = self.inner.lock().unwrap();
+            inner.devices.insert(
+                id.clone(),
+                Device { id: id.clone(), name: name.clone(), os, tools, last_seen: now_ms() },
+            );
+        }
+        log(&format!("设备加入: {} ({})", name, id));
+        self.broadcast_devices();
+        Reply::Json(200, json!({"ok": true, "device_id": id, "hub": self.name}))
+    }
+
+    fn report(&self, req: &Request) -> Reply {
+        let v = req.json().unwrap_or(json!({}));
+        let id = str_field(&v, "device_id");
+        let now = now_ms();
+        {
+            let mut inner = self.inner.lock().unwrap();
+            let Some(d) = inner.devices.get_mut(&id) else {
+                return Reply::Json(409, json!({"ok": false, "error": "unknown_device"}));
+            };
+            let n = str_field(&v, "name");
+            if !n.is_empty() {
+                d.name = n;
+            }
+            let o = str_field(&v, "os");
+            if !o.is_empty() {
+                d.os = o;
+            }
+            if let Some(t) = v.get("tools").and_then(|x| x.as_array()) {
+                d.tools = t.clone();
+            }
+            d.last_seen = now;
+        }
+        self.broadcast_devices();
+        Reply::Json(200, json!({"ok": true}))
+    }
+
+    // ---- 长轮询取指令 ----------------------------------------------------
+
+    fn poll(&self, req: &Request) -> Reply {
+        let did = req.query_get("device_id").unwrap_or_default();
+        let wait: u64 = req
+            .query_get("wait")
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(10)
+            .min(30);
+        let deadline = now_ms() + wait * 1000;
+
+        let mut inner = self.inner.lock().unwrap();
+        if !inner.devices.contains_key(&did) {
+            return Reply::Json(409, json!({"ok": false, "error": "unknown_device"}));
+        }
+        loop {
+            let now = now_ms();
+            if let Some(d) = inner.devices.get_mut(&did) {
+                d.last_seen = now;
+            }
+            let cmds: Vec<Value> = inner
+                .queues
+                .get_mut(&did)
+                .map(|q| {
+                    q.drain(..)
+                        .map(|c| json!({"command_id": c.command_id, "action": c.action, "params": c.params}))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !cmds.is_empty() {
+                return Reply::Json(200, json!({"ok": true, "commands": cmds}));
+            }
+            if now >= deadline {
+                return Reply::Json(200, json!({"ok": true, "commands": []}));
+            }
+            let (g, _) = self
+                .cv
+                .wait_timeout(inner, Duration::from_millis((deadline - now).min(1000)))
+                .unwrap();
+            inner = g;
+        }
+    }
+
+    fn result(&self, req: &Request) -> Reply {
+        let v = req.json().unwrap_or(json!({}));
+        let cid = str_field(&v, "command_id");
+        let did = str_field(&v, "device_id");
+        let ok = v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false);
+        let output = str_field(&v, "output");
+        let error = str_field(&v, "error");
+        let ms = v.get("ms").and_then(|x| x.as_u64()).unwrap_or(0);
+
+        let (rec_ev, state_snap) = {
+            let mut inner = self.inner.lock().unwrap();
+            let dname = inner
+                .devices
+                .get(&did)
+                .map(|d| d.name.clone())
+                .unwrap_or_else(|| did.clone());
+            let item = json!({
+                "device_id": did, "name": dname, "ok": ok,
+                "output": output, "ms": ms, "error": error
+            });
+            // 成功的结果 → 记住这台设备这个参数的最后一个值（控制台展示用）
+            let mut action_opt: Option<String> = None;
+            let mut params_opt: Option<Value> = None;
+            if let Some(rec) = inner.records.get(&cid) {
+                action_opt = rec.get("action").and_then(|x| x.as_str()).map(|s| s.to_string());
+                params_opt = rec.get("params").cloned();
+            }
+            let rec_ev = inner.records.get_mut(&cid).map(|rec| {
+                if let Some(arr) = rec.get_mut("results").and_then(|x| x.as_array_mut()) {
+                    arr.push(item);
+                }
+                rec.clone()
+            });
+            let mut snap = None;
+            if ok {
+                if let (Some(a), Some(p)) = (action_opt, params_opt) {
+                    inner.device_last.insert(format!("{did}::{a}"), p);
+                    snap = Some((inner.last.clone(), inner.device_last.clone()));
+                }
+            }
+            (rec_ev, snap)
+        };
+        self.cv.notify_all();
+        if let Some((last, dl)) = state_snap {
+            self.save_and_push_state(&last, &dl);
+        }
+        if let Some(rec) = rec_ev {
+            self.broadcast(&json!({"type": "command", "record": rec}));
+        }
+        Reply::Json(200, json!({"ok": true}))
+    }
+
+    // ---- 统一指令入口 ----------------------------------------------------
+
+    fn invoke(&self, req: &Request) -> Reply {
+        let v = req.json().unwrap_or(json!({}));
+        let action = str_field(&v, "action");
+        if action.is_empty() {
+            return Reply::Json(400, json!({"ok": false, "error": "missing action"}));
+        }
+        let params = v.get("params").cloned().unwrap_or(json!({}));
+        let wait_ms = v.get("wait_ms").and_then(|x| x.as_u64()).unwrap_or(3000).min(15_000);
+        let targets = v.get("targets").cloned().unwrap_or(json!("all"));
+        let cmd_id = gen_id(16);
+        let now = now_ms();
+
+        let (expect, rec, state_snap) = {
+            let mut inner = self.inner.lock().unwrap();
+
+            // targets 解析：id 或 name，都能认
+            let mut ids: Vec<String> = Vec::new();
+            let resolve = |inner: &Inner, s: &str| -> String {
+                if inner.devices.contains_key(s) {
+                    return s.to_string();
+                }
+                if let Some(d) = inner.devices.values().find(|d| d.name == s) {
+                    return d.id.clone();
+                }
+                s.to_string()
+            };
+            match &targets {
+                Value::String(s) if s == "all" => {
+                    ids = inner.devices.keys().cloned().collect();
+                }
+                Value::String(s) => ids.push(resolve(&inner, s)),
+                Value::Array(arr) => {
+                    for item in arr {
+                        if let Some(s) = item.as_str() {
+                            ids.push(resolve(&inner, s));
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if ids.is_empty() {
+                return Reply::Json(400, json!({"ok": false, "error": "no_targets"}));
+            }
+
+            let mut initial: Vec<Value> = Vec::new();
+            let mut valid: Vec<String> = Vec::new();
+            for id in &ids {
+                match inner.devices.get(id) {
+                    None => initial.push(json!({"device_id": id, "name": id, "ok": false, "error": "unknown_device"})),
+                    Some(d) => {
+                        let online = now.saturating_sub(d.last_seen) < ONLINE_WINDOW_MS;
+                        let has = d
+                            .tools
+                            .iter()
+                            .any(|t| t.get("action").and_then(|x| x.as_str()) == Some(action.as_str()));
+                        if !online {
+                            initial.push(json!({"device_id": id, "name": d.name, "ok": false, "error": "offline"}));
+                        } else if !has {
+                            initial.push(json!({"device_id": id, "name": d.name, "ok": false, "error": "not_supported"}));
+                        } else {
+                            valid.push(id.clone());
+                        }
+                    }
+                }
+            }
+
+            let expect = ids.len();
+            let rec = json!({
+                "command_id": cmd_id, "action": action, "params": params,
+                "at": now, "results": initial, "expect": expect
+            });
+            inner.records.insert(cmd_id.clone(), rec.clone());
+            inner.order.push_front(cmd_id.clone());
+            while inner.order.len() > HISTORY_MAX {
+                if let Some(old) = inner.order.pop_back() {
+                    inner.records.remove(&old);
+                }
+            }
+            for id in &valid {
+                inner.queues.entry(id.clone()).or_default().push_back(Queued {
+                    command_id: cmd_id.clone(),
+                    action: action.clone(),
+                    params: params.clone(),
+                });
+            }
+            // 记住“上一次用的参数和目标”（控制台刷新后恢复）
+            let valid_ids: Vec<Value> = valid.iter().map(|s| json!(s)).collect();
+            inner.last.insert(
+                action.clone(),
+                json!({"params": params, "targets": valid_ids, "at": now}),
+            );
+            let snap = (inner.last.clone(), inner.device_last.clone());
+            (expect, rec, snap)
+        };
+
+        self.cv.notify_all();
+        self.broadcast(&json!({"type": "command", "record": rec}));
+        self.save_and_push_state(&state_snap.0, &state_snap.1);
+
+        // 等回执（最多 wait_ms，超了就返回已到的 + pending）
+        let deadline = now_ms() + wait_ms;
+        let mut inner = self.inner.lock().unwrap();
+        loop {
+            let (results, got) = inner
+                .records
+                .get(&cmd_id)
+                .map(|r| {
+                    let arr = r.get("results").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+                    let n = arr.len();
+                    (arr, n)
+                })
+                .unwrap_or_default();
+            if got >= expect || now_ms() >= deadline {
+                let pending = expect.saturating_sub(got);
+                return Reply::Json(
+                    200,
+                    json!({"ok": true, "command_id": cmd_id, "results": results, "pending": pending}),
+                );
+            }
+            let now2 = now_ms();
+            let (g, _) = self
+                .cv
+                .wait_timeout(inner, Duration::from_millis((deadline - now2).min(200)))
+                .unwrap();
+            inner = g;
+        }
+    }
+}
+
+fn str_field(v: &Value, key: &str) -> String {
+    v.get(key).and_then(|x| x.as_str()).unwrap_or("").to_string()
+}
+
+fn devices_json(inner: &Inner, now: u64) -> Value {
+    let mut list: Vec<Value> = inner
+        .devices
+        .values()
+        .map(|d| {
+            json!({
+                "id": d.id, "name": d.name, "os": d.os,
+                "online": now.saturating_sub(d.last_seen) < ONLINE_WINDOW_MS,
+                "last_seen_ms": now.saturating_sub(d.last_seen),
+                "tools": d.tools
+            })
+        })
+        .collect();
+    list.sort_by(|a, b| {
+        a.get("name")
+            .and_then(|x| x.as_str())
+            .cmp(&b.get("name").and_then(|x| x.as_str()))
+    });
+    Value::Array(list)
+}

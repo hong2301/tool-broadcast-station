@@ -1,0 +1,118 @@
+//! 开机自启。自启直接跑 exe 本身（不带参数），启动后读已有配置
+//! `~/.broadcast_station/config.json`，所以 **不需要重新配置**。
+//!
+//! - Windows：HKCU\Software\Microsoft\Windows\CurrentVersion\Run
+//! - macOS：~/Library/LaunchAgents/com.broadcast_station.plist + launchctl
+
+#[cfg(target_os = "windows")]
+pub fn install(exe: &str) -> bool {
+    let out = std::process::Command::new("reg")
+        .args([
+            "add",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            "broadcast_station",
+            "/t",
+            "REG_SZ",
+            "/d",
+            exe,
+            "/f",
+        ])
+        .output();
+    matches!(out, Ok(o) if o.status.success())
+}
+
+#[cfg(target_os = "windows")]
+pub fn uninstall() -> bool {
+    let out = std::process::Command::new("reg")
+        .args([
+            "delete",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            "broadcast_station",
+            "/f",
+        ])
+        .output();
+    matches!(out, Ok(o) if o.status.success())
+}
+
+#[cfg(target_os = "macos")]
+fn plist_path() -> std::path::PathBuf {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
+    std::path::PathBuf::from(home).join("Library/LaunchAgents/com.broadcast_station.plist")
+}
+
+#[cfg(target_os = "macos")]
+fn mac_uid() -> String {
+    std::process::Command::new("id")
+        .arg("-u")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|| "501".into())
+}
+
+#[cfg(target_os = "macos")]
+fn bootout(uid: &str) {
+    let _ = std::process::Command::new("launchctl")
+        .args(["bootout", &format!("gui/{uid}/com.broadcast_station")])
+        .output();
+}
+
+#[cfg(target_os = "macos")]
+pub fn install(exe: &str) -> bool {
+    let p = plist_path();
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let workdir = std::path::Path::new(exe)
+        .parent()
+        .map(|d| d.display().to_string())
+        .unwrap_or_else(|| "/".into());
+    let body = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>com.broadcast_station</string>
+<key>ProgramArguments</key><array><string>{exe}</string></array>
+<key>WorkingDirectory</key><string>{workdir}</string>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+<key>StandardOutPath</key><string>/tmp/broadcast_station.out.log</string>
+<key>StandardErrorPath</key><string>/tmp/broadcast_station.err.log</string>
+</dict></plist>
+"#
+    );
+    if std::fs::write(&p, body).is_err() {
+        return false;
+    }
+    let uid = mac_uid();
+    bootout(&uid);
+    let out = std::process::Command::new("launchctl")
+        .args(["bootstrap", &format!("gui/{uid}"), &p.display().to_string()])
+        .output();
+    matches!(out, Ok(o) if o.status.success())
+}
+
+#[cfg(target_os = "macos")]
+pub fn uninstall() -> bool {
+    let uid = mac_uid();
+    bootout(&uid);
+    let p = plist_path();
+    if p.exists() {
+        std::fs::remove_file(&p).is_ok()
+    } else {
+        true
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub fn install(_exe: &str) -> bool {
+    false
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub fn uninstall() -> bool {
+    false
+}

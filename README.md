@@ -1,0 +1,218 @@
+# broadcast_station（广播站）
+
+**中控系统**：一台机器当中心服务（hub），其他机器加入，所有人用浏览器打开中心控制台
+发指令。每台跑的是**同一份 exe**，用配置选角色。
+
+```
+浏览器（电脑 / 手机）
+      │  http://<hub-ip>:45790/
+      ▼
+┌──────────── 中心服务 hub（任意一台都能当）────────────┐
+│  控制台 UI（内嵌 HTML）   GET /                        │
+│  /api/devices  /api/history  /api/events (SSE)        │
+│  /api/actions/invoke  ← 统一指令入口                   │
+│  /api/agent/{join,report,poll,result}                 │
+└──────────────────────────────────────────────────────┘
+              ▲  agent 主动出站长轮询 / 上报（终端不开端口）
+   ┌──────────┼───────────┐
+agent(sun)  agent(comet)  agent(turtle)
+本机 tools.json 里的命令 → 执行 → 回执
+```
+
+---
+
+## 快速开始
+
+### ① 选一台当中心（比如 comet）
+
+```bash
+broadcast_station --init --role hub --name comet
+broadcast_station
+```
+
+会打印控制台地址：`http://<本机IP>:45790/`
+
+### ② 其他机器加入（sun / turtle）
+
+```bash
+broadcast_station --init --role agent --hub http://192.168.31.238:45790 --name sun
+broadcast_station
+```
+
+> 走 Tailscale 就把 hub 地址换成 `http://100.78.95.53:45790`。
+> **只要能访问到 hub 的 IP:端口就行**（同局域网或 Tailscale 组网都可以）。
+> 终端只发出站请求，**不需要在它上面开防火墙端口**。
+
+### ③ 打开控制台
+
+电脑或手机浏览器 → `http://<hub-ip>:45790/`
+
+| 操作 | 说明 |
+|---|---|
+| **设备列表** | 左侧（手机上是顶部横滑）：名字、在线状态、支持的工具。可勾选目标：**全选 / 清空 / 单台** |
+| **音量** | 选目标 → 拖滑块 → 应用。目标设备立刻执行 |
+| **播放声音** | 输入文字 → ▶ 播放 → 目标电脑用系统语音读出来 |
+| **最近操作** | 每条指令的回执聚合：哪台 ✓ / ✗（offline / not_supported / 超时…） |
+
+**记忆**：hub 会把最后一次操作的值存在 `hub_state.json`（也通过 `/api/state` 给控制台）：
+刷新页面 / 换一台浏览器打开，音量滑块回到上次数值、播放文本框回到上次内容、目标选择也恢复；
+设备卡片上还会显示这台“上次音量”（每台设备上次成功的 `audio.volume`）。
+
+排版：≥820px 左右分栏（左设备、右操作）；<820px 自动上下堆叠，设备横滑，手机可用。
+
+---
+
+## 设计要点
+
+1. **谁都能当中心**：`config.json` 里 `role: "hub"` 就是中心；其余 `role: "agent"` 填 `hub_url`。
+   hub 那台机器**也自动跑一个指向自己的 agent**（`127.0.0.1`），所以自己也出现在设备列表里。
+2. **终端只出站**：agent 循环 `join → report(每 8s) → poll 长轮询(10s) → result`，
+   本机不开任何监听端口 → 同 LAN / Tailscale 可达即可。
+3. **指令统一，执行不统一**：所有指令都是 `{action, params, targets}`；
+   怎么执行由**每台自己的 `tools.json`** 决定。
+4. **能力不在广播站里维护**：广播站不内置业务工具，只做
+   `校验参数 → 填模板 → 直接 argv 执行（不经 shell）→ 收输出 → 回执`。
+   `tools.json` 就是命令白名单；要加能力 = 改本机 `tools.json`，不改广播站、不重新编译。
+5. **没有输入层**：键鼠手势 / 触发规则都在项目外（外部客户端调 `/api/actions/invoke` 即可）。
+6. **零额外依赖**：只用 `serde` + `serde_json`，HTTP 自己写（线程/连接，长轮询 + SSE）。
+
+---
+
+## 配置与文件
+
+配置目录默认 `%USERPROFILE%\.broadcast_station\`（macOS `~/.broadcast_station/`），
+可用 `BROADCAST_HOME` 覆盖。
+
+| 文件 | 说明 |
+|---|---|
+| `config.json` | `name` / `role` / `hub_url` / `listen` / `device_id` |
+| `tools.json` | 本机可执行命令白名单（首次运行自动生成音量 / 朗读两条） |
+| `tools\*.ps1` | Windows 默认工具脚本（音量、朗读） |
+| `hub_state.json`（仅 hub） | 控制台“记忆”：上次调用的参数/目标选择 + 每台设备上次成功的参数 |
+| 日志 | 开发版（debug）→ 项目 `logs/`；打包版（release）→ exe 同级 `logs/` |
+
+`config.json` 例子：
+
+```json
+// hub 机器
+{ "name": "comet", "role": "hub", "hub_url": "", "listen": "0.0.0.0:45790", "device_id": "" }
+
+// 终端机器（device_id 首次 join 后自动写回）
+{ "name": "sun", "role": "agent", "hub_url": "http://192.168.31.238:45790",
+  "listen": "0.0.0.0:45790", "device_id": "7f9a70e455dc" }
+```
+
+---
+
+## tools.json：怎么加一个能力
+
+```json
+{
+  "test.echo": {
+    "desc": "回声测试",
+    "params": { "text": { "type": "string", "max_len": 100 } },
+    "exec": ["cmd", "/C", "echo", "{text}"],
+    "timeout_ms": 5000
+  }
+}
+```
+
+- `params`：声明参数类型约束（`int` 带 `min`/`max`，`string` 带 `max_len`）；
+  调用方传了**未声明的参数**会被拒；`exec` 里出现的 `{名字}` 必须已声明。
+- `exec`：**argv 数组**，占位符 `{param}` 会被替换；**不经过 shell / 不是字符串拼接**。
+- `timeout_ms`：超时直接杀掉子进程，回执 `执行超时`。
+- 首次运行自动生成的默认工具（按平台）：
+  - Windows：`audio.volume`（PowerShell + COM `IAudioEndpointVolume`）、`audio.speak`（`System.Speech`）
+  - macOS：`audio.volume`（`osascript -e "set volume output volume {level}"`）、`audio.speak`（`say {text}`）
+
+> 安全提醒：`exec` 就是本机全部权限。当前版本**没有鉴权**，假定只在可信的局域网 / Tailscale 里用。
+
+---
+
+## 命令行
+
+```bash
+broadcast_station --init [--role hub|agent] [--hub URL] [--name 名字] [--port 45790]
+                                    # 生成/更新配置 + 默认 tools.json
+broadcast_station                   # 按配置启动（hub 同时起控制台 + 本机 agent）
+broadcast_station --install         # 写入开机自启（启动时自动读现有配置，不用重新 init）
+broadcast_station --uninstall       # 移除开机自启
+broadcast_station --join            # 打印别的机器如何加入本机
+broadcast_station --devices         # 列出中心里已加入的设备（走 API）
+broadcast_station --action audio.volume --params '{"level":40}' --target all --wait 3000
+broadcast_station --version / --help
+```
+
+CLI 也是 API 客户端：`--devices` / `--action` 直接打 `http://127.0.0.1:端口` 或 `hub_url`。
+
+---
+
+## 构建 / 打包
+
+```bash
+cargo build --release
+cp target/release/broadcast_station.exe dist/
+```
+
+Windows 一键部署（停旧进程 → 拷 exe → init → --install → 启动）：
+
+```powershell
+# comet（hub）
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy.ps1 -Role hub -Name comet -Target "C:/Program Files/broadcast_station"
+# sun（agent）
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy.ps1 -Role agent -Name sun -Hub http://192.168.31.238:45790
+# （已有 config.json 时默认保留不重新 init，要重设加 -Force）
+```
+
+## 部署位置（三台机器）
+
+源在 `sun_space/library/chocolate_factory/tool/broadcast_station`；
+部署路径按「`<盘>/Program Files/<项目>`」约定，三台各不同：
+
+| 机器 | 部署路径 | 角色 |
+|---|---|---|
+| **sun**（Windows） | `D:/Program Files/broadcast_station/broadcast_station.exe` | agent |
+| **comet**（Windows） | `C:/Program Files/broadcast_station/broadcast_station.exe` | **hub** |
+| **turtle**（macOS） | `/Applications/broadcast_station/broadcast_station` | agent |
+
+每台的 `--init` 写入个人目录 `~/.broadcast_station/`（config.json / tools.json / tools/）；
+打包版日志在 **exe 同级** `logs/broadcast_station.log`。
+
+```bash
+# comet
+broadcast_station --init --role hub --name comet
+# sun / turtle
+broadcast_station --init --role agent --hub http://192.168.31.238:45790 --name sun
+```
+
+**hub 那台必须放行入站 TCP 45790**（Windows 防火墙规则）——agent 要能连到它，
+否则 agent 日志会出现 `join 失败: connection timed out`。
+
+> 排查提醒：本机若设了 `HTTP_PROXY`（代理），`curl http://<hub>:45790/...` 会走代理、
+> 结果不可信；测连通性用 `curl --noproxy '*'` 或 `Test-NetConnection <hub> -Port 45790`。
+
+## 目录
+
+```
+broadcast_station/
+├── src/
+│   ├── main.rs        入口 / CLI
+│   ├── config.rs      配置 + 路径（个人目录 / exe 同级日志）
+│   ├── util.rs        时间 / 日志 / gen_id
+│   ├── http.rs        极简 HTTP 服务端 + 客户端（含 SSE、长轮询）
+│   ├── hub.rs         中心服务：设备注册、指令下发、回执聚合、SSE
+│   ├── console.html   控制台 UI（内嵌，响应式）
+│   ├── agent.rs       终端：join / report / 长轮询 / 执行 / 回执
+│   └── tools.rs       tools.json 白名单 + 参数校验 + argv 执行（默认脚本）
+├── docs/              设计文档与 API 说明
+├── legacy/v0.1/       旧版（UDP 事件总线 + lock），已不参与编译
+└── dist/              打包产物
+```
+
+`legacy/`、`deploy.ps1`、`dist/config.json` 是旧 v0.1 留下的，可删。
+
+## 尚未做
+
+- 托盘图标 / 一键打开控制台（现在直接浏览器访问 URL）
+- 鉴权 / 邀请码（当前无鉴权）
+- 屏幕管理、进程管理、待办事项等模块

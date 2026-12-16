@@ -1,0 +1,160 @@
+# HTTP API（v0.2 已实现）
+
+hub 监听 `listen`（默认 `0.0.0.0:45790`）。所有请求/响应都是 JSON（控制台页面和 SSE 除外）。
+**当前无鉴权**——只放在可信局域网 / Tailscale 里用。
+
+---
+
+## 1. 控制台
+
+### `GET /`
+返回内嵌的 `console.html`（`text/html`）。
+
+---
+
+## 2. 状态 / 查询
+
+### `GET /api/status`
+```json
+{ "ok": true, "role": "hub", "name": "comet", "version": "0.2.0",
+  "devices": 3, "online": 3, "uptime_s": 3600 }
+```
+
+### `GET /api/devices`
+```json
+{ "ok": true, "devices": [
+  { "id": "7f9a70e455dc", "name": "sun", "os": "windows",
+    "online": true, "last_seen_ms": 120,
+    "tools": [
+      { "action": "audio.volume", "desc": "设置系统音量（0-100）",
+        "params": [ { "name": "level", "type": "int", "min": 0, "max": 100 } ] },
+      { "action": "audio.speak", "desc": "用系统语音朗读一段文字",
+        "params": [ { "name": "text", "type": "string", "max_len": 1000 } ] }
+    ] }
+]}
+```
+- `online`：最近 25s 内有过 poll / report。
+- `tools` 只包含**描述**（action / desc / params 约束），不包含 `exec` 命令本身。
+
+### `GET /api/history`
+最近 100 条指令记录（新的在前）：
+```json
+{ "ok": true, "history": [
+  { "command_id": "752390c58b99cee5", "action": "audio.volume",
+    "params": { "level": 40 }, "at": 1797452380439, "expect": 3,
+    "results": [
+      { "device_id": "7f9a...", "name": "sun", "ok": true, "output": "volume=40", "ms": 441, "error": "" }
+    ] }
+]}
+```
+`expect` 是目标设备数；`results.len() < expect` 表示还有回执没到。
+
+### `GET /api/state`
+控制台「记忆」（hub 落盘到 `<config_dir>/hub_state.json`，重启不丢）：
+```json
+{ "ok": true,
+  "last": { "audio.volume": { "params": { "level": 40 }, "targets": ["7f9a…"], "at": 1797456413782 } },
+  "device_last": { "7f9a…::audio.volume": { "level": 40 } } }
+```
+- `last[action]`：上一次 `invoke` 用的 params / 目标设备 id 列表（控制台刷新后恢复滑块、文本框、勾选）。
+- `device_last["<device_id>::<action>"]`：该设备上一次**成功**执行时的 params（设备卡片显示“上次音量”）。
+- 变化时 hub 会向 SSE 推 `{"type":"state","last":…,"device_last":…}`。
+
+### `GET /api/events`（SSE）
+`text/event-stream`，无事件时每 15s 一个 `: hb` 注释行。事件三种：
+
+```
+data: {"type":"state","last":{…},"device_last":{…}}
+```
+
+```
+data: {"type":"devices","devices":[…同 /api/devices…]}
+
+data: {"type":"command","record":{…同 history 里的单条记录…}}
+```
+
+---
+
+## 3. 统一指令入口
+
+### `POST /api/actions/invoke`
+
+请求：
+```json
+{ "action": "audio.volume",
+  "params": { "level": 40 },
+  "targets": ["sun", "comet"],     // 或 "all"；数组元素可以是 device_id 也可以是设备名
+  "wait_ms": 3000 }                // 最多等多久回执（默认 3000，上限 15000）
+```
+
+响应：
+```json
+{ "ok": true, "command_id": "752390c58b99cee5", "pending": 0,
+  "results": [
+    { "device_id": "7f9a70e455dc", "name": "sun",   "ok": true,  "output": "volume=40", "ms": 441, "error": "" },
+    { "device_id": "b2d1...",      "name": "comet", "ok": false, "output": "", "ms": 0,
+      "error": "not_supported" }
+  ] }
+```
+
+- `pending`：`wait_ms` 内还没到的回执数；晚到的回执会补进历史记录并通过 SSE 推送。
+- `targets` 里没有任何有效目标 → `400 {"ok":false,"error":"no_targets"}`。
+- 缺少 `action` → `400 {"ok":false,"error":"missing action"}`。
+
+### 结果里的 `error` 取值
+
+| 值 | 含义 |
+|---|---|
+| `offline` | 目标设备超过 25s 没心跳 |
+| `not_supported` | 目标的 `tools.json` 里没有这个 action |
+| `unknown_device` | 这个 id / 名字不在设备表里 |
+| 其他文本 | 工具自己报的错：`退出码 Some(3): …`、`执行超时（5000ms）`、`param 校验失败…` 等 |
+
+---
+
+## 4. agent ↔ hub
+
+### `POST /api/join`
+```json
+{ "name": "sun", "os": "windows", "tools": [ …同 devices[].tools… ] }
+→ { "ok": true, "device_id": "7f9a70e455dc", "hub": "comet" }
+```
+请求体可带可选的 `device_id`（带了就用这个 id 注册/覆盖，方便 hub 重启后保留身份）；不带则分配新的 12 位 hex id。agent 收到 409 时会清掉本地 device_id 重新 join。
+
+### `POST /api/agent/report`
+```json
+{ "device_id": "7f9a70e455dc", "name": "sun", "os": "windows", "tools": […] }
+→ { "ok": true }
+```
+未知 device_id → `409 {"ok":false,"error":"unknown_device"}`（agent 据此重新 join）。
+agent 每 8s 调一次，用于更新能力 / 名字 / 在线状态。
+
+### `GET /api/agent/poll?device_id=<id>&wait=10`
+长轮询：hub 把请求挂住，直到该设备队列里有指令或 `wait` 秒（上限 30）超时。
+
+```json
+→ { "ok": true, "commands": [
+      { "command_id": "…", "action": "audio.volume", "params": { "level": 40 } }
+    ] }
+```
+- 超时无指令 → `{"ok":true,"commands":[]}`。
+- 未知 device_id → `409 {"ok":false,"error":"unknown_device"}`。
+- 同时挂在 hub 上的长轮询会被入队操作立即唤醒（`Condvar::notify_all`）。
+
+### `POST /api/agent/result`
+```json
+{ "command_id": "…", "device_id": "7f9a70e455dc",
+  "ok": true, "output": "volume=40", "error": "", "ms": 441 }
+→ { "ok": true }
+```
+结果追加进对应记录、唤醒在等回执的 `/api/actions/invoke`、并向 SSE 推一条 `command`。
+
+---
+
+## 5. 错误格式
+
+```json
+{ "ok": false, "error": "no_targets" }
+```
+HTTP 状态：`200` 正常（含 `ok:false` 的 `unknown_device` 之类）；`400` 请求有错；
+`404` 路径不存在；`409` agent 的 device_id 不认识。

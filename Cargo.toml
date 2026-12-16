@@ -1,0 +1,16 @@
+[package]
+name = "broadcast_station"
+version = "0.2.0"
+edition = "2021"
+description = "广播站：中控系统（中心服务 hub + 终端 agent + 浏览器控制台）"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
