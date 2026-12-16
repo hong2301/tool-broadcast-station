@@ -128,7 +128,7 @@ try {
     Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorID -ErrorAction Stop | ForEach-Object {
         $parts = ($_.InstanceName -split '\\')
         if ($parts.Length -ge 2) {
-            $nm = (($_.UserFriendlyName | Where-Object { $_ -ne 0 } | ForEach-Object { [char]$_ }) -join '')
+            $nm = (($_.UserFriendlyName | Where-Object { $_ -ge 32 -and $_ -lt 65535 } | ForEach-Object { [char]$_ }) -join '').Trim()
             if ($nm) { $friendly[$parts[1]] = $nm }
         }
     }
@@ -137,6 +137,7 @@ try {
 $mons = [BsDdc]::Mons
 function Get-Name($m) {
     if ($m.Code -and $friendly.ContainsKey($m.Code)) { return $friendly[$m.Code] }
+    if ($m.Code) { return $m.Code }
     return $m.Name
 }
 
