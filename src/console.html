@@ -45,19 +45,20 @@ button,input{font:inherit}
   backdrop-filter:blur(10px); border-bottom:1px solid var(--line);
 }
 .brand{display:flex; align-items:center; flex:none}
-.logo{display:block; width:28px; height:28px; flex:none; object-fit:contain}
-.tabs{display:flex; align-items:center; gap:4px; min-width:0; overflow-x:auto; scrollbar-width:none}
+.logo{display:block; width:30px; height:30px; flex:none; object-fit:contain}
+.tabs{position:relative; display:flex; align-items:center; gap:2px; min-width:0; overflow-x:auto; scrollbar-width:none; padding-bottom:4px}
 .tabs::-webkit-scrollbar{display:none}
 .tab{
   appearance:none; -webkit-appearance:none; background:none; border:0; color:var(--dim);
-  padding:7px 12px; border-radius:8px; cursor:pointer; white-space:nowrap;
-  font-size:14px; font-weight:500; position:relative; transition:color .12s, background .12s;
+  padding:7px 12px 8px; cursor:pointer; white-space:nowrap;
+  font-size:14px; font-weight:500; position:relative; transition:color .15s;
 }
-.tab:hover{color:var(--txt); background:#101010}
-.tab.on{color:var(--txt); font-weight:600; background:#141414}
-.tab.on::after{
-  content:""; position:absolute; left:12px; right:12px; bottom:2px; height:2px;
-  background:var(--txt); border-radius:2px;
+.tab:hover{color:var(--txt)}
+.tab.on{color:var(--txt); font-weight:600}
+.tab-ind{
+  position:absolute; left:0; bottom:0; height:2px; width:0; border-radius:2px;
+  background:#fff; pointer-events:none; opacity:0;
+  transition:transform .28s cubic-bezier(.22,.9,.25,1), width .28s cubic-bezier(.22,.9,.25,1), opacity .15s;
 }
 .dot{width:8px;height:8px;border-radius:50%;background:#3a3a3a;display:inline-block;flex:none}
 .dot.on{background:#30d158; box-shadow:0 0 6px rgba(48,209,88,.65)}
@@ -129,6 +130,23 @@ button,input{font:inherit}
 .term .oslogo svg{width:100%; height:100%; display:block}
 .phbtns{display:inline-flex; gap:6px; flex:none}
 .empty{color:var(--dim); font-size:13px; padding:14px 6px; text-align:center}
+
+/* ---------- 骨架屏（刷新后拉设备/屏幕时） ---------- */
+@keyframes skel{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.skel{
+  background:linear-gradient(90deg,#0f0f0f 25%,#1b1b1b 37%,#0f0f0f 63%);
+  background-size:200% 100%;
+  animation:skel 1.15s linear infinite;
+  border-radius:10px;
+}
+.skel-term{width:118px; height:40px; flex:none}
+.skel-chip{width:120px; height:28px; border-radius:20px; display:inline-block}
+.skel-line{height:14px; border-radius:7px; margin:8px 0}
+.skel-ctrl{display:none; height:38px; width:100%}
+/* 加载中：控制区先显骨架，等 /api/state 恢复记忆值后再显示，避免“先默认值再跳” */
+body.loading .ctrl{display:none}
+body.loading .skel-ctrl{display:block}
+@media (prefers-reduced-motion: reduce){ .skel{animation:none} }
 
 /* ---------- 操作区 ---------- */
 .ops{display:flex; flex-direction:column; gap:16px}
@@ -219,7 +237,7 @@ output#volv{
 }
 </style>
 </head>
-<body>
+<body class="loading">
 
 <header class="top">
   <div class="brand">
@@ -229,6 +247,7 @@ output#volv{
     <button class="tab on" data-mod="console">中控台</button>
     <button class="tab" data-mod="progress">进度监控</button>
     <button class="tab" data-mod="blackboard">黑板</button>
+    <span class="tab-ind" id="tabind" aria-hidden="true"></span>
   </nav>
 </header>
 
@@ -243,7 +262,7 @@ output#volv{
           <button id="selnone" class="btn mini hidden">清空</button>
         </span>
       </div>
-      <div id="devlist" class="terminals"><div class="empty">加载中…</div></div>
+      <div id="devlist" class="terminals"><div class="skel skel-term"></div><div class="skel skel-term"></div><div class="skel skel-term"></div></div>
       <button id="termtoggle" class="term-more hidden" aria-label="展开或折叠终端" title="展开/折叠">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
       </button>
@@ -253,7 +272,8 @@ output#volv{
     <section class="ops">
     <div class="panel">
       <div class="ph"><span>音量</span><span class="hint" id="volhint"></span></div>
-      <div class="row">
+      <div class="skel skel-ctrl"></div>
+      <div class="row ctrl">
         <input id="vol" type="range" min="0" max="100" value="40" step="1">
         <output id="volv">40</output>
         <button id="volgo" class="btn primary">应用</button>
@@ -262,18 +282,20 @@ output#volv{
 
     <div class="panel">
       <div class="ph"><span>亮度</span><span class="hint" id="brhint"></span></div>
-      <div class="row wraprow">
+      <div class="skel skel-ctrl"></div>
+      <div class="row wraprow ctrl">
         <input id="br" type="range" min="0" max="100" value="50" step="1">
         <output id="brv">50</output>
         <button id="brgo" class="btn primary">应用</button>
         <button id="brrefresh" class="btn mini" title="重新读取屏幕列表">刷新屏幕</button>
       </div>
-      <div id="screens" class="screens"></div>
+      <div id="screens" class="screens"><span class="skel skel-chip"></span><span class="skel skel-chip"></span></div>
     </div>
 
     <div class="panel">
       <div class="ph"><span>播放声音</span><span class="hint">输入文字，点播放让电脑读出来</span></div>
-      <div class="row wraprow">
+      <div class="skel skel-ctrl"></div>
+      <div class="row wraprow ctrl">
         <input id="saytext" type="text" placeholder="输入要播放的内容…" maxlength="500">
         <button id="saygo" class="btn primary">▶ 播放</button>
       </div>
@@ -283,7 +305,7 @@ output#volv{
     <section class="ops">
     <div class="panel">
       <div class="ph"><span>最近操作</span><span class="hint" id="histhint"></span></div>
-      <div id="hist" class="hist"><div class="empty">还没有操作</div></div>
+      <div id="hist" class="hist"><div class="skel skel-line" style="width:70%"></div><div class="skel skel-line" style="width:55%"></div></div>
     </div>
     </section>
     </div>
@@ -309,6 +331,7 @@ output#volv{
   var screenOff = new Set();  // 被用户取消勾选的屏幕 key（默认选可控屏）
   var lastDevSig = '';
   var screensLoading = false;
+  var screensReady = false;   // 第一次读屏完成后才结束骨架屏
 
   var $ = function(id){ return document.getElementById(id); };
 
@@ -448,7 +471,7 @@ output#volv{
   async function loadScreens(){
     if(screensLoading) return;
     var able = devices.filter(function(d){ return hasTool(d, 'display.screens'); }).map(function(d){ return d.id; });
-    if(!able.length){ screens = {}; renderScreens(); return; }
+    if(!able.length){ screens = {}; screensReady = true; renderScreens(); return; }
     screensLoading = true;
     try{
       var res = await invokeQuiet('display.screens', {}, able, 6000);
@@ -463,6 +486,7 @@ output#volv{
     } finally {
       screensLoading = false;
     }
+    screensReady = true;
     renderScreens();
   }
   function renderScreens(){
@@ -493,7 +517,11 @@ output#volv{
     });
     if(!html){
       var has = devices.some(function(d){ return sel.has(d.id) && hasTool(d, 'display.brightness'); });
-      box.innerHTML = '<div class="empty">' + (has ? '读取屏幕中…' : '没有支持亮度的设备') + '</div>';
+      if(has && !screensReady){
+        box.innerHTML = '<span class="skel skel-chip"></span><span class="skel skel-chip"></span>';
+      } else {
+        box.innerHTML = '<div class="empty">' + (has ? '读取屏幕中…' : '没有支持亮度的设备') + '</div>';
+      }
       $('brhint').textContent = '';
       return;
     }
@@ -706,6 +734,15 @@ output#volv{
 
   // ---------- 模块切换（head 不变，只切 body） ----------
   var MODS = { console: 'mod-console', progress: 'mod-progress', blackboard: 'mod-blackboard' };
+  function moveTabInd(){
+    var nav = $('tabs'), ind = $('tabind');
+    if(!nav || !ind) return;
+    var a = nav.querySelector('.tab.on');
+    if(!a) return;
+    ind.style.width = a.offsetWidth + 'px';
+    ind.style.transform = 'translateX(' + a.offsetLeft + 'px)';
+    ind.style.opacity = '1';
+  }
   function showModule(id){
     if(!MODS[id]) id = 'console';
     Object.keys(MODS).forEach(function(k){
@@ -715,7 +752,9 @@ output#volv{
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function(b){
       b.classList.toggle('on', b.getAttribute('data-mod') === id);
     });
+    moveTabInd();
   }
+  window.addEventListener('resize', moveTabInd);
   Array.prototype.forEach.call(document.querySelectorAll('.tab'), function(b){
     b.addEventListener('click', function(){ showModule(b.getAttribute('data-mod')); });
   });
@@ -733,18 +772,21 @@ output#volv{
     try{
       var rd = await fetch('/api/devices');
       var jd = await rd.json();
-      if(jd.ok) applyDevices(jd.devices || []);
-    }catch(e){}
+      if(jd.ok) applyDevices(jd.devices || []); else applyDevices([]);
+    }catch(e){ applyDevices([]); }
     try{
       var rh = await fetch('/api/history');
       var jh = await rh.json();
-      if(jh.ok){ history = jh.history || []; renderHistory(); }
-    }catch(e){}
+      if(jh.ok){ history = jh.history || []; }
+      renderHistory();
+    }catch(e){ renderHistory(); }
     try{
       var rs = await fetch('/api/state');
       var js2 = await rs.json();
       if(js2.ok){ applyState(js2.last || {}, js2.device_last || {}, true); }
     }catch(e){}
+    // 记忆值已就位再显示控制区（避免先显默认值再跳一下）
+    document.body.classList.remove('loading');
     loadScreens();
     loadStatus();
     setInterval(loadStatus, 5000);
