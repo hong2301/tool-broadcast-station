@@ -22,6 +22,7 @@ const ICON_ICO: &[u8] = include_bytes!("assets/favicon.ico");
 const ICON_16: &[u8] = include_bytes!("assets/icon-16.png");
 const ICON_32: &[u8] = include_bytes!("assets/icon-32.png");
 const ICON_180: &[u8] = include_bytes!("assets/icon-180.png");
+const LOGO_SVG: &str = include_str!("assets/logo.svg");
 
 /// 控制台 HTML：
 /// - debug 版（cargo build / cargo run）：**每次从磁盘读 `src/console.html`** → 改完刷新浏览器就生效，不用重编译
@@ -141,6 +142,9 @@ impl Hub {
             ("GET", "/icon-32.png") => Reply::Bytes(200, "image/png", ICON_32.to_vec()),
             ("GET", "/icon-180.png") | ("GET", "/apple-touch-icon.png") => {
                 Reply::Bytes(200, "image/png", ICON_180.to_vec())
+            }
+            ("GET", "/logo.svg") => {
+                Reply::Bytes(200, "image/svg+xml", LOGO_SVG.as_bytes().to_vec())
             }
             ("GET", "/api/status") => self.status(),
             ("GET", "/api/devices") => {

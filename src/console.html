@@ -45,9 +45,7 @@ button,input{font:inherit}
   backdrop-filter:blur(10px); border-bottom:1px solid var(--line);
 }
 .brand{display:flex; align-items:center; flex:none}
-.logo{display:inline-flex; width:30px; height:30px; border-radius:8px; overflow:hidden; flex:none;
-  box-shadow:0 0 0 1px rgba(255,255,255,.12)}
-.logo svg{width:100%; height:100%; display:block}
+.logo{display:block; width:28px; height:28px; flex:none; object-fit:contain}
 .tabs{display:flex; align-items:center; gap:4px; min-width:0; overflow-x:auto; scrollbar-width:none}
 .tabs::-webkit-scrollbar{display:none}
 .tab{
@@ -98,12 +96,23 @@ button,input{font:inherit}
 .terminals::-webkit-scrollbar{height:6px}
 .terminals::-webkit-scrollbar-thumb{background:#3a3a3a; border-radius:3px}
 .terminals::-webkit-scrollbar-track{background:transparent}
-/* 展开：一行两个 */
-.terminals.grid2{
-  display:grid; grid-template-columns:repeat(2, minmax(0,1fr));
+/* 展开：一行一个终端 */
+.terminals.grid1{
+  display:grid; grid-template-columns:1fr;
   overflow:visible; padding-bottom:0;
 }
-.terminals.grid2 .term{width:100%; min-width:0}
+.terminals.grid1 .term{width:100%; min-width:0}
+/* 底部居中折叠符号（只有出现横向滚动条时才显示） */
+.term-more{
+  display:flex; align-items:center; justify-content:center;
+  width:56px; height:20px; margin:6px auto 0; padding:0;
+  background:none; border:0; border-radius:6px; color:#8f8f8f; cursor:pointer;
+  transition:color .12s, background .12s;
+}
+.term-more:hover{color:#fff; background:#111}
+.term-more.hidden{display:none}
+.term-more svg{width:18px; height:18px; display:block; transition:transform .15s}
+.term-more.up svg{transform:rotate(180deg)}
 .term{
   display:flex; align-items:center; gap:8px; padding:10px 14px; border-radius:10px;
   background:var(--panel2); border:1px solid var(--line); cursor:pointer;
@@ -147,6 +156,7 @@ output#volv{
 .btn.primary{background:var(--acc); border-color:var(--acc); color:#000; font-weight:600}
 .btn:disabled{opacity:.4; cursor:not-allowed}
 .btn.mini{padding:2px 8px; font-size:12px; border-radius:8px}
+.btn.hidden{display:none}
 
 /* ---------- 历史 ---------- */
 .hist{display:flex; flex-direction:column; gap:8px; max-height:36vh; overflow:auto}
@@ -213,7 +223,7 @@ output#volv{
 
 <header class="top">
   <div class="brand">
-    <span class="logo" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180"><defs><linearGradient id="lgb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b2b4d"/><stop offset="1" stop-color="#0b1120"/></linearGradient><radialGradient id="lgg" cx="0.5" cy="0.6" r="0.52"><stop offset="0" stop-color="#2654af" stop-opacity="0.55"/><stop offset="1" stop-color="#2654af" stop-opacity="0"/></radialGradient></defs><rect width="180" height="180" fill="url(#lgb)"/><rect width="180" height="180" fill="url(#lgg)"/><g fill="none" stroke-linecap="round"><path d="M33.1 79A63.9 63.9 0 0 1 146.9 79" stroke="#467ee1" stroke-width="11.2"/><path d="M55.5 90.4A38.7 38.7 0 0 1 124.5 90.4" stroke="#62a0ff" stroke-width="12.6"/></g><rect x="42.3" y="148.9" width="95.4" height="5.4" rx="2.7" fill="#2f4c7e"/><circle cx="54" cy="151.6" r="6.8" fill="#78a5f0"/><circle cx="90" cy="151.6" r="7.9" fill="#9cc4ff"/><circle cx="126" cy="151.6" r="6.8" fill="#78a5f0"/><circle cx="90" cy="110.2" r="21.6" fill="#14264e" opacity="0.86"/><circle cx="90" cy="108" r="19.4" fill="#6aa8ff"/><circle cx="90" cy="108" r="11.3" fill="#a8d0ff"/><circle cx="90" cy="103.7" r="5.8" fill="#e8f3ff"/></svg></span>
+    <img class="logo" src="/logo.svg" alt="" aria-hidden="true">
   </div>
   <nav class="tabs" id="tabs">
     <button class="tab on" data-mod="console">中控台</button>
@@ -229,12 +239,14 @@ output#volv{
       <div class="ph">
         <span>终端</span>
         <span class="phbtns">
-          <button id="termtoggle" class="btn mini">展开</button>
-          <button id="selall" class="btn mini">全选</button>
-          <button id="selnone" class="btn mini">清空</button>
+          <button id="selall" class="btn mini hidden">全选</button>
+          <button id="selnone" class="btn mini hidden">清空</button>
         </span>
       </div>
       <div id="devlist" class="terminals"><div class="empty">加载中…</div></div>
+      <button id="termtoggle" class="term-more hidden" aria-label="展开或折叠终端" title="展开/折叠">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
     </div>
 
     <div class="cols">
@@ -333,11 +345,15 @@ output#volv{
 
   // ---------- 终端 ----------
   var termExpanded = false;
-  function renderTermMode(){
-    var box = $('devlist');
-    if(box) box.classList.toggle('grid2', termExpanded);
-    var b = $('termtoggle');
-    if(b) b.textContent = termExpanded ? '折叠' : '展开';
+  function updateTermToggle(){
+    var box = $('devlist'), btn = $('termtoggle');
+    if(!box || !btn) return;
+    box.classList.toggle('grid1', termExpanded);
+    btn.classList.toggle('up', termExpanded);
+    // 只有单行放不下（出现横向滚动条）才显示折叠符号；展开时始终可见（能折回去）
+    var overflow = box.scrollWidth > box.clientWidth + 1;
+    var show = devices.length > 0 && (termExpanded || overflow);
+    btn.classList.toggle('hidden', !show);
   }
   function osIcon(os){
     if(os === 'windows') return '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.6 10.2 4.6v7H3zM11.4 4.4 21 3.1v8.5h-9.6zM3 12.6h7.2v6.9L3 18.5zM11.4 12.6H21V21l-9.6-1.3z"/></svg>';
@@ -350,6 +366,7 @@ output#volv{
     if(!devices.length){
       box.innerHTML = '<div class="empty">还没有终端接入</div>';
       updateHints();
+      updateTermToggle();
       renderScreens();
       return;
     }
@@ -374,12 +391,18 @@ output#volv{
       });
     });
     updateHints();
+    updateTermToggle();
     renderScreens();
   }
   function updateHints(){
     var names = devices.filter(function(d){ return sel.has(d.id); }).map(function(d){ return d.name; });
     var txt = names.length ? ('目标：' + names.join('、')) : '未选择目标设备';
     $('volhint').textContent = txt;
+    // 全选：只要不是全选就显示；清空：只要选了东西就显示
+    var nDev = devices.length;
+    var nSel = devices.filter(function(d){ return sel.has(d.id); }).length;
+    $('selall').classList.toggle('hidden', nDev === 0 || nSel === nDev);
+    $('selnone').classList.toggle('hidden', nSel === 0);
   }
 
   function applyDevices(list){
@@ -627,8 +650,9 @@ output#volv{
   });
   $('termtoggle').addEventListener('click', function(){
     termExpanded = !termExpanded;
-    renderTermMode();
+    updateTermToggle();
   });
+  window.addEventListener('resize', function(){ updateTermToggle(); });
 
   // ---------- 记忆（hub 端持久化） ----------
   function applyState(last, dl, restoreUi){
