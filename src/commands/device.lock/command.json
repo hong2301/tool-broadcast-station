@@ -1,0 +1,16 @@
+{
+  "desc": "设备锁：op=status/list 查设备与锁定状态；op=on/off 锁/解锁（target=builtin 内置键鼠，或设备组(group)/设备 key/名称子串）。Windows 内置走 i8042prt 需 UAC + 重启生效（外接 HID 走 PnP 即时）；macOS 用 hidutil 即时生效",
+  "params": {
+    "op": { "type": "string", "max_len": 8, "required": false, "default": "status" },
+    "target": { "type": "string", "max_len": 160, "required": false, "default": "builtin" }
+  },
+  "timeout_ms": 180000,
+  "exec": {
+    "windows": [
+      "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+      "-File", "{CMD_DIR}/windows/lock.ps1", "{op}", "{target}"
+    ],
+    "macos": ["sh", "{CMD_DIR}/macos/lock.sh", "{op}", "{target}"],
+    "linux": ["sh", "{CMD_DIR}/linux/lock.sh", "{op}", "{target}"]
+  }
+}

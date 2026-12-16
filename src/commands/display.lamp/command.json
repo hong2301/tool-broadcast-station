@@ -1,0 +1,17 @@
+{
+  "desc": "屏幕颜色/当灯：op=on 先关旧灯再按 screen（all|序号[,序号]）逐屏铺满 color（white/warm/颜色名/#RRGGBB/R,G,B）；op=off 关闭所有灯屏",
+  "params": {
+    "op": { "type": "string", "max_len": 8, "required": false, "default": "on" },
+    "screen": { "type": "string", "max_len": 32, "required": false, "default": "all" },
+    "color": { "type": "string", "max_len": 32, "required": false, "default": "white" }
+  },
+  "timeout_ms": 15000,
+  "exec": {
+    "windows": [
+      "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+      "-File", "{CMD_DIR}/windows/lamp.ps1", "{op}", "{screen}", "{color}"
+    ],
+    "macos": ["sh", "{CMD_DIR}/macos/lamp.sh", "{op}", "{screen}", "{color}"],
+    "linux": ["sh", "{CMD_DIR}/linux/lamp.sh", "{op}", "{screen}", "{color}"]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "desc": "播放预设音频（preset = 1..N，presets/ 目录按文件名排序）",
+  "params": { "preset": { "type": "int", "min": 1, "max": 9 } },
+  "timeout_ms": 120000,
+  "exec": {
+    "windows": [
+      "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+      "-File", "{CMD_DIR}/windows/play.ps1", "{preset}"
+    ],
+    "macos": ["sh", "{CMD_DIR}/macos/play.sh", "{preset}"],
+    "linux": ["sh", "{CMD_DIR}/linux/play.sh", "{preset}"]
+  }
+}

@@ -152,7 +152,7 @@ pub fn sync_builtin() -> std::io::Result<()> {
             if let Some(parent) = fp.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            let same = std::fs::read_to_string(&fp)
+            let same = std::fs::read(&fp)
                 .map(|cur| cur == *content)
                 .unwrap_or(false);
             if !same {

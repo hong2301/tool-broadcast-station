@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -16,8 +16,8 @@
 <style>
 :root{
   --bg:#000; --panel:#060606; --panel2:#101010; --line:#212121;
-  --txt:#fff; --dim:#8f8f8f; --acc:#fff; --acc2:#cfcfcf;
-  --ok:#ffffff; --bad:#ff7a7a; --warn:#bdbdbd;
+  --txt:#c9c9c9; --dim:#7f7f7f; --acc:#666; --acc2:#4a4a4a;
+  --ok:#c9c9c9; --bad:#e06c6c; --warn:#9a9a9a;
   --radius:12px;
 }
 *{box-sizing:border-box}
@@ -32,30 +32,42 @@ body{
   -webkit-tap-highlight-color:transparent;
   touch-action:manipulation;
   overscroll-behavior:none;
+  -webkit-user-select:none; -moz-user-select:none; user-select:none;
+  -webkit-touch-callout:none;
 }
+input, textarea{-webkit-user-select:text; -moz-user-select:text; user-select:text; -webkit-touch-callout:default}
 button,input{font:inherit}
 
 /* ---------- 顶栏：logo + 模块切换器 ---------- */
 .top{
   flex:none; position:sticky; top:0; z-index:10;
-  display:flex; align-items:center; gap:16px;
-  padding:10px 18px; background:rgba(0,0,0,.92);
-  padding-top:calc(10px + env(safe-area-inset-top));
+  display:flex; align-items:center; gap:14px;
+  padding:5px 18px; background:rgba(0,0,0,.92);
+  padding-top:calc(5px + env(safe-area-inset-top));
   padding-left:calc(18px + env(safe-area-inset-left));
   padding-right:calc(18px + env(safe-area-inset-right));
   backdrop-filter:blur(10px); border-bottom:1px solid var(--line);
 }
 .brand{display:flex; align-items:center; flex:none}
 .logo{display:block; width:32px; height:32px; flex:none; object-fit:contain}
-.tabs{position:relative; display:flex; align-items:center; gap:2px; min-width:0; overflow-x:auto; scrollbar-width:none; padding-bottom:4px}
+.tabs{position:relative; display:flex; align-items:center; gap:2px; min-width:0; overflow-x:auto; scrollbar-width:none; padding-bottom:3px}
 .tabs::-webkit-scrollbar{display:none}
 .tab{
   appearance:none; -webkit-appearance:none; background:none; border:0; color:var(--dim);
-  padding:7px 12px 8px; cursor:pointer; white-space:nowrap;
-  font-size:14px; font-weight:500; position:relative; transition:color .15s;
+  padding:3px 12px 5px; cursor:pointer; white-space:nowrap; line-height:1.25;
+  font-size:16px; font-weight:400; position:relative; transition:color .15s;
 }
 .tab:hover{color:var(--txt)}
-.tab.on{color:var(--txt); font-weight:600}
+.tab.on{color:#e2e2e2}
+.hbtn{
+  margin-left:auto; display:inline-flex; align-items:center; justify-content:center;
+  width:28px; height:28px; padding:0; background:none; border:0; border-radius:8px;
+  color:#8f8f8f; cursor:pointer; flex:none; transition:color .15s;
+}
+.hbtn:hover{color:#cfcfcf}
+.hbtn svg{width:16px; height:16px; display:block}
+.hbtn.spin svg{animation:hspin .7s linear infinite}
+@keyframes hspin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
 .tab-ind{
   position:absolute; left:0; bottom:0; height:2px; width:0; border-radius:2px;
   background:#fff; pointer-events:none; opacity:0;
@@ -68,18 +80,23 @@ button,input{font:inherit}
 /* ---------- 模块容器：head 固定，只切 body ---------- */
 .module{flex:1; min-height:0; display:flex; flex-direction:column}
 .module.hidden{display:none}
+@keyframes modInR{from{opacity:.35; transform:translateX(26px)}to{opacity:1; transform:none}}
+@keyframes modInL{from{opacity:.35; transform:translateX(-26px)}to{opacity:1; transform:none}}
+.module.in-r{animation:modInR .22s ease-out}
+.module.in-l{animation:modInL .22s ease-out}
 main.body{flex:1; min-height:0; display:flex; flex-direction:column}
 
 /* ---------- 布局：终端固定顶部 + 命令区垂直滚动 ---------- */
 .termbar{
-  flex:none; background:var(--bg);
-  padding:12px 16px 0;
+  flex:none;
+  padding:16px 16px 0;
   padding-left:calc(16px + env(safe-area-inset-left));
   padding-right:calc(16px + env(safe-area-inset-right));
 }
 .terminner{
-  max-width:1100px; margin:0 auto; padding-bottom:10px;
-  border-bottom:1px solid #141414;   /* 比 head 的分割线更淡（head 是 #212121） */
+  max-width:1100px; margin:0 auto; position:relative;
+  background:var(--panel); border:3px solid var(--line); border-radius:var(--radius);
+  padding:12px 12px 16px;
 }
 .terminner .ph{margin-bottom:8px}
 .cmds{
@@ -99,8 +116,16 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
 }
 .ph{
   display:flex; align-items:center; justify-content:space-between; gap:8px;
-  margin-bottom:10px; font-weight:700; font-size:16px; letter-spacing:.2px; color:var(--txt);
+  margin-bottom:10px; font-weight:700; font-size:16px; letter-spacing:.2px; color:#fff;   /* 卡片标题：唯一的纯白 */
+  position:relative;
 }
+.ph.clickable{cursor:pointer}
+.cmdmenu{position:absolute; left:0; top:100%; margin-top:4px; z-index:30; min-width:96px;
+  background:#111; border:1px solid #333; border-radius:8px; padding:4px;
+  display:flex; flex-direction:column; gap:2px; box-shadow:0 6px 18px rgba(0,0,0,.6)}
+.cmdmi{appearance:none; -webkit-appearance:none; background:none; border:0; color:#cfcfcf;
+  font-size:12px; padding:5px 10px; text-align:left; border-radius:6px; cursor:pointer; white-space:nowrap}
+.cmdmi:hover{background:#1c1c1c; color:#fff}
 .ph .hint{font-weight:400; color:var(--dim); font-size:12px; letter-spacing:0}
 
 /* ---------- 终端（整块就是一个多选框） ---------- */
@@ -113,37 +138,40 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
 .terminals::-webkit-scrollbar{height:6px}
 .terminals::-webkit-scrollbar-thumb{background:#3a3a3a; border-radius:3px}
 .terminals::-webkit-scrollbar-track{background:transparent}
-/* 展开：一行三个终端 + 操作日志 */
-.terminals.grid3{
-  display:grid; grid-template-columns:repeat(3, minmax(0,1fr));
+/* 展开：一行两个终端 + 操作日志 */
+.terminals.grid2{
+  display:grid; grid-template-columns:repeat(2, minmax(0,1fr));
   overflow:visible; padding-bottom:0;
 }
-.terminals.grid3 .term{width:100%; min-width:0}
+.terminals.grid2 .term{width:100%; min-width:0}
 .termbody{flex:none}
-.termbody.open{
-  max-height:46vh; overflow-y:auto; -webkit-overflow-scrolling:touch;
-  padding-right:2px; scrollbar-width:thin; scrollbar-color:#333 transparent;
-}
-.termbody.open::-webkit-scrollbar{width:6px}
-.termbody.open::-webkit-scrollbar-thumb{background:#333; border-radius:3px}
-.term-expand{margin-top:12px; padding-top:10px; border-top:1px solid #141414}
+.term-expand{margin-top:10px}
 .term-expand.hidden{display:none}
-.oplog{display:flex; flex-direction:column; gap:6px}
+/* 操作日志：限制高度，多了内部滚 */
+.oplog{
+  display:flex; flex-direction:column; gap:6px;
+  max-height:30vh; overflow-y:auto; -webkit-overflow-scrolling:touch;
+  padding-right:4px; scrollbar-width:thin; scrollbar-color:#333 transparent;
+}
+.oplog::-webkit-scrollbar{width:6px}
+.oplog::-webkit-scrollbar-thumb{background:#333; border-radius:3px}
+.oplog::-webkit-scrollbar-track{background:transparent}
 .oplog .lg{padding:8px 10px; border-radius:8px; background:var(--panel2); font-size:12px; line-height:1.5}
 .oplog .lg .lgh{display:flex; align-items:baseline; gap:8px}
-.oplog .lg .lgn{color:#fff; font-weight:600}
+.oplog .lg .lgn{color:#d8d8d8; font-weight:600}
 .oplog .lg .lgt{color:var(--dim); font-variant-numeric:tabular-nums; font-size:11px}
 .oplog .lg .lgc{color:#c9c9c9; word-break:break-all; margin-top:2px}
-/* 底部居中折叠符号（只有出现横向滚动条时才显示） */
+/* 底部居中折叠符号：就是一个小 icon，无背景无边距高度，绝对定位在卡片底部边距里 */
 .term-more{
+  position:absolute; left:50%; bottom:2px; transform:translateX(-50%);
   display:flex; align-items:center; justify-content:center;
-  width:56px; height:20px; margin:6px auto 0; padding:0;
-  background:none; border:0; border-radius:6px; color:#8f8f8f; cursor:pointer;
-  transition:color .12s, background .12s;
+  width:24px; height:14px; margin:0; padding:0;
+  background:none; border:0; color:#5a5a5a; cursor:pointer;
+  transition:color .15s;
 }
-.term-more:hover{color:#fff; background:#111}
+.term-more:hover{color:#8a8a8a}
 .term-more.hidden{display:none}
-.term-more svg{width:18px; height:18px; display:block; transition:transform .15s}
+.term-more svg{width:14px; height:14px; display:block; transition:transform .15s}
 .term-more.up svg{transform:rotate(180deg)}
 .term{
   display:flex; align-items:center; gap:8px; padding:10px 14px; border-radius:10px;
@@ -153,11 +181,12 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
 }
 .term:hover{border-color:#3a3a3a}
 .term:active{transform:scale(.98)}
-.term.sel{border-color:#fff; background:#171717}
-.term.off{opacity:.45}
+.term.sel{border-color:#6a6a6a; background:#171717}
+.term.off{opacity:.45; cursor:not-allowed}
+.term.off:hover{border-color:var(--line)}
 .term .tname{font-weight:600; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--txt); min-width:0}
 .term .oslogo{display:inline-flex; width:16px; height:16px; flex:none; color:#9a9a9a; margin-left:auto}
-.term.sel .oslogo{color:#fff}
+.term.sel .oslogo{color:#d0d0d0}
 .term .oslogo svg{width:100%; height:100%; display:block}
 .phbtns{display:inline-flex; gap:6px; flex:none}
 .empty{color:var(--dim); font-size:13px; padding:14px 6px; text-align:center}
@@ -183,17 +212,86 @@ body.loading .skel-ctrl{display:block}
 .ops{display:flex; flex-direction:column; gap:16px}
 .row{display:flex; align-items:center; gap:12px}
 .row.wraprow{flex-wrap:wrap}
+.row.presets{margin-top:8px; gap:6px; flex-wrap:wrap}
+.preset{min-width:62px; padding:4px 10px; font-size:12px; text-align:center}
+/* ---------- 屏幕灯：当前色块 + 调色盘弹窗（标准色/最近使用两列） ---------- */
+.sw{width:20px; height:20px; border-radius:5px; border:2px solid transparent; padding:0; cursor:pointer; flex:none;
+  box-shadow:0 0 0 1px #333}
+.sw.on{border-color:#fff; box-shadow:0 0 0 1px #666}
+.lampops{gap:10px; align-items:center}
+.lampcur{display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px; flex:none;
+  margin-right:auto; background:var(--panel2); border:1px solid var(--line); border-radius:8px;
+  color:#c9c9c9; font-size:12px; cursor:pointer; font-variant-numeric:tabular-nums;
+  transition:border-color .12s}
+.lampcur:hover{border-color:#3a3a3a}
+.lampops .btn.primary{height:32px; padding:0 14px; display:inline-flex; align-items:center}
+.lampdot{width:14px; height:14px; border-radius:4px; box-shadow:0 0 0 1px #333; display:inline-block; flex:none}
+/* ---------- 设备锁 ---------- */
+.lockdev{margin-top:8px; border-top:1px solid #161616; padding-top:8px}
+.lockdev:first-child{margin-top:0; border-top:0; padding-top:0}
+.lockhead{display:flex; align-items:baseline; gap:8px; margin-bottom:4px}
+.lockname{font-weight:600; color:#d8d8d8; font-size:13px}
+.lockmsg{color:var(--dim); font-size:11px}
+.lockrow{display:flex; align-items:center; gap:8px; padding:4px 0; font-size:12px; color:#bdbdbd}
+.lkdot{width:8px; height:8px; border-radius:50%; flex:none; background:#4a4a4a}
+.lkdot.on{background:#30d158; box-shadow:0 0 6px rgba(48,209,88,.6)}
+.lkname{flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.lktarget{color:#5f5f5f; font-size:10px; max-width:38%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.lkbtn{flex:none}
+.lockempty{color:var(--dim); font-size:12px; padding:2px 0}
+.modal{position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center; padding:16px}
+.modal.hidden{display:none}
+.modal-mask{position:absolute; inset:0; background:rgba(0,0,0,.6)}
+.modal-box{position:relative; width:min(340px, 94vw); max-height:92vh; overflow-y:auto; background:#0b0b0b; border:1px solid #2a2a2a; border-radius:14px; padding:14px; box-shadow:0 10px 40px rgba(0,0,0,.7)}
+.mhead{font-size:15px; font-weight:700; color:#fff; margin-bottom:10px}
+.pal-sv{position:relative; width:100%; height:150px; border-radius:8px; cursor:crosshair; touch-action:none;
+  background-image:linear-gradient(to top,#000,rgba(0,0,0,0)),linear-gradient(to right,#fff,rgba(255,255,255,0));}
+.pal-cur{position:absolute; width:12px; height:12px; margin:-6px 0 0 -6px; border-radius:50%; border:2px solid #fff; box-shadow:0 0 0 1px #000; pointer-events:none}
+.pal-hue{width:100%; display:block; margin-top:10px}
+#palhue::-webkit-slider-runnable-track{background:linear-gradient(to right,#ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000)}
+#palhue::-moz-range-track{background:linear-gradient(to right,#ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000)}
+.pal-foot{display:flex; align-items:center; gap:8px; margin-top:8px}
+.pal-prev{width:22px; height:22px; border-radius:6px; box-shadow:0 0 0 1px #333}
+.pal-hex{color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums}
+.pal-rgb{display:flex; gap:8px; margin-top:10px}
+.pal-rgb label{flex:1; display:flex; align-items:center; gap:5px; font-size:12px; color:var(--dim)}
+.pal-rgb input{width:100%; min-width:0; background:var(--panel2); border:1px solid var(--line); border-radius:6px; color:var(--txt); padding:4px 6px; font-size:12px; outline:none; text-align:center}
+.pal-rgb input:focus{border-color:#666}
+.modal-btns{display:flex; justify-content:flex-end; gap:8px; margin-top:12px}
+.pal-cols{display:flex; gap:10px; margin-top:12px}
+.pal-col{flex:1; min-width:0; background:#0f0f0f; border:1px solid #1f1f1f; border-radius:8px; padding:6px 8px 8px}
+.pc-label{color:var(--dim); font-size:11px; margin-bottom:6px}
+.pc-list{display:flex; flex-wrap:wrap; gap:6px; max-height:84px; overflow-y:auto;
+  scrollbar-width:thin; scrollbar-color:#333 transparent; padding-right:2px}
+.pc-list::-webkit-scrollbar{width:4px}
+.pc-list::-webkit-scrollbar-thumb{background:#333; border-radius:2px}
+.pc-empty{color:#5a5a5a; font-size:11px; padding:4px 0}
+/* 滑条：黑灰搭配（轨道 #262626、已选部分 #6a6a6a、拇指 #9a9a9a） */
 input[type=range]{
-  flex:1; min-width:120px; accent-color:var(--acc); height:24px;
+  -webkit-appearance:none; appearance:none;
+  flex:1; min-width:120px; height:24px; background:transparent; cursor:pointer;
 }
+input[type=range]:focus{outline:none}
+input[type=range]::-webkit-slider-runnable-track{
+  height:4px; border-radius:2px;
+  background:linear-gradient(to right, #6a6a6a 0%, #6a6a6a var(--p,50%), #262626 var(--p,50%), #262626 100%);
+}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none; appearance:none;
+  width:14px; height:14px; margin-top:-5px; border-radius:50%;
+  background:#9a9a9a; border:0;
+}
+input[type=range]::-moz-range-track{height:4px; border-radius:2px; background:#262626}
+input[type=range]::-moz-range-progress{height:4px; border-radius:2px; background:#6a6a6a}
+input[type=range]::-moz-range-thumb{width:14px; height:14px; border:0; border-radius:50%; background:#9a9a9a}
 input[type=text]{
-  flex:1; min-width:0; padding:10px 12px; border-radius:10px;
+  flex:1; min-width:0; padding:5px 10px; border-radius:8px; font-size:13px;
   border:1px solid var(--line); background:var(--panel2); color:var(--txt); outline:none;
 }
 input[type=text]:focus{border-color:var(--acc)}
-output#volv{
+output#volv, output#brv{
   min-width:44px; text-align:center; font-variant-numeric:tabular-nums;
-  font-size:16px; font-weight:600; color:var(--acc);
+  font-size:16px; font-weight:600; color:#b0b0b0;
 }
 .btn{
   border:1px solid var(--line); background:var(--panel2); color:var(--txt);
@@ -202,8 +300,19 @@ output#volv{
 }
 .btn:hover{filter:brightness(1.15)}
 .btn:active{filter:brightness(.9)}
-.btn.primary{background:var(--acc); border-color:var(--acc); color:#000; font-weight:600}
+.btn.primary{background:#1c1c1c; border-color:#3a3a3a; color:#dcdcdc; font-weight:600;
+  padding:5px 12px; font-size:13px; border-radius:8px}
 .btn:disabled{opacity:.4; cursor:not-allowed}
+/* 按钮 loading：文字隐藏，中间转圈 */
+.btn.loading{position:relative; color:transparent; pointer-events:none}
+.btn.loading:disabled{opacity:1}
+.btn.loading::after{
+  content:""; position:absolute; left:50%; top:50%; box-sizing:border-box;
+  width:12px; height:12px; margin:-6px 0 0 -6px;
+  border:2px solid #4a4a4a; border-top-color:#cfcfcf; border-radius:50%;
+  animation:btnspin .7s linear infinite;
+}
+@keyframes btnspin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
 .btn.mini{padding:2px 8px; font-size:12px; border-radius:8px}
 .btn.hidden{display:none}
 
@@ -216,8 +325,8 @@ output#volv{
   background:var(--panel2); border:1px solid var(--line); color:var(--txt); font-size:12px;
   cursor:pointer; user-select:none; transition:border-color .12s, opacity .12s;
 }
-.schip.on{border-color:var(--acc); background:#161616}
-.schip .sval{color:var(--acc); font-variant-numeric:tabular-nums}
+.schip.on{border-color:#6a6a6a; background:#161616}
+.schip .sval{color:#a8a8a8; font-variant-numeric:tabular-nums}
 .schip.off{opacity:.45; cursor:not-allowed; border-style:dashed}
 .schip.off .sval{color:var(--dim)}
 .rec{
@@ -253,15 +362,18 @@ output#volv{
     padding-left:calc(12px + env(safe-area-inset-left));
     padding-right:calc(12px + env(safe-area-inset-right));
     padding-bottom:calc(12px + env(safe-area-inset-bottom));}
-  .termbar{padding:10px 12px 0;
+  .termbar{padding:12px 12px 0;
     padding-left:calc(12px + env(safe-area-inset-left));
     padding-right:calc(12px + env(safe-area-inset-right));}
+  .ops{gap:12px}      /* 与终端卡片↔首张命令卡片、命令卡片之间保持同间距 */
   .cols{max-width:none}
-  .top{padding:8px 14px; gap:10px;
-    padding-top:calc(8px + env(safe-area-inset-top));
+  .top{padding:5px 14px; gap:10px;
+    padding-top:calc(5px + env(safe-area-inset-top));
     padding-left:calc(14px + env(safe-area-inset-left));
     padding-right:calc(14px + env(safe-area-inset-right));}
-  .tab{padding:8px 11px; font-size:13px}
+  .tab{padding:3px 11px 5px}
+  /* iOS 聚焦输入框时 font-size < 16px 会自动放大页面 → 手机端输入框强制 16px */
+  input[type=text]{font-size:16px}
   .terminals{gap:8px}
   .term{padding:10px 12px}
   .ph{flex-wrap:wrap}
@@ -282,6 +394,9 @@ output#volv{
     <button class="tab" data-mod="blackboard">黑板</button>
     <span class="tab-ind" id="tabind" aria-hidden="true"></span>
   </nav>
+  <button id="refreshbtn" class="hbtn" aria-label="刷新" title="刷新">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+  </button>
 </header>
 
 <main class="body">
@@ -299,11 +414,10 @@ output#volv{
         <div class="termbody" id="termbody">
           <div id="devlist" class="terminals"><div class="skel skel-term"></div><div class="skel skel-term"></div><div class="skel skel-term"></div></div>
           <div id="termexpand" class="term-expand hidden">
-            <div class="ph"><span>操作日志</span><span class="hint" id="loghint"></span></div>
             <div id="oplog" class="oplog"></div>
           </div>
         </div>
-        <button id="termtoggle" class="term-more" aria-label="展开或折叠终端" title="展开/折叠">
+        <button id="termtoggle" class="term-more hidden" aria-label="展开或折叠终端" title="展开/折叠">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
         </button>
       </div>
@@ -312,8 +426,8 @@ output#volv{
     <div class="cmds" id="cmds">
     <div class="cols">
     <section class="ops">
-    <div class="panel">
-      <div class="ph"><span>音量</span><span class="hint" id="volhint"></span></div>
+    <div class="panel" data-cmd="volume">
+      <div class="ph"><span>音量</span></div>
       <div class="skel skel-ctrl"></div>
       <div class="row ctrl">
         <input id="vol" type="range" min="0" max="100" value="40" step="1">
@@ -322,25 +436,52 @@ output#volv{
       </div>
     </div>
 
-    <div class="panel">
-      <div class="ph"><span>亮度</span><span class="hint" id="brhint"></span></div>
-      <div class="skel skel-ctrl"></div>
-      <div class="row wraprow ctrl">
-        <input id="br" type="range" min="0" max="100" value="50" step="1">
-        <output id="brv">50</output>
-        <button id="brgo" class="btn primary">应用</button>
-        <button id="brrefresh" class="btn mini" title="重新读取屏幕列表">刷新屏幕</button>
-      </div>
-      <div id="screens" class="screens"><span class="skel skel-chip"></span><span class="skel skel-chip"></span></div>
-    </div>
-
-    <div class="panel">
+    <div class="panel" data-cmd="speak">
       <div class="ph"><span>播放声音</span><span class="hint">输入文字，点播放让电脑读出来</span></div>
       <div class="skel skel-ctrl"></div>
       <div class="row wraprow ctrl">
         <input id="saytext" type="text" placeholder="输入要播放的内容…" maxlength="500">
         <button id="saygo" class="btn primary">▶ 播放</button>
       </div>
+      <div class="row presets ctrl" id="presets">
+        <button class="btn mini preset" data-preset="2">dobadoo~</button>
+        <button class="btn mini preset" data-preset="1">salingo~</button>
+        <button class="btn mini preset" data-preset="3">salingo!</button>
+        <button class="btn mini preset" data-preset="4">dobadoo!</button>
+      </div>
+    </div>
+
+    <div class="panel" data-cmd="brightness">
+      <div class="ph"><span>亮度</span></div>
+      <div class="skel skel-ctrl"></div>
+      <div class="row wraprow ctrl">
+        <input id="br" type="range" min="0" max="100" value="50" step="1">
+        <output id="brv">50</output>
+        <button id="brgo" class="btn primary">应用</button>
+      </div>
+      <div id="screens" class="screens"><span class="skel skel-chip"></span><span class="skel skel-chip"></span></div>
+    </div>
+
+    <div class="panel" data-cmd="lamp">
+      <div class="ph"><span>屏幕灯</span></div>
+      <div class="skel skel-ctrl"></div>
+      <div class="ctrl">
+        <div class="row lampops">
+          <button id="lampcur" class="lampcur" title="打开调色盘"><span class="lampdot" id="lampdot"></span><span id="lamphex">255, 255, 255</span></button>
+          <button id="lampon" class="btn primary">使用</button>
+          <button id="lampoff" class="btn primary">关闭</button>
+        </div>
+        <div id="lampscreens" class="screens"></div>
+      </div>
+    </div>
+
+    <div class="panel" data-cmd="lock">
+      <div class="ph"><span>设备锁</span><span class="phbtns">
+        <button id="lockbuiltinon" class="btn primary">锁定内置</button>
+        <button id="lockbuiltinoff" class="btn primary">解锁内置</button>
+      </span></div>
+      <div class="skel skel-ctrl"></div>
+      <div class="ctrl"><div id="locklist"></div></div>
     </div>
     </section>
     </div>
@@ -350,6 +491,38 @@ output#volv{
   <section class="module hidden" id="mod-progress"></section>
   <section class="module hidden" id="mod-blackboard"></section>
 </main>
+
+<div class="modal hidden" id="palmodal">
+  <div class="modal-mask" id="palmask"></div>
+  <div class="modal-box" role="dialog" aria-label="调色盘">
+    <div class="mhead">调色盘</div>
+    <div class="pal-sv" id="palsv"><span class="pal-cur" id="palcur"></span></div>
+    <input type="range" id="palhue" class="pal-hue" min="0" max="360" step="1" value="0">
+    <div class="pal-foot">
+      <span class="pal-prev" id="palprev"></span>
+      <span class="pal-hex" id="palhex">#FFFFFF</span>
+    </div>
+    <div class="pal-rgb">
+      <label>R<input id="palr" type="number" min="0" max="255" step="1" inputmode="numeric"></label>
+      <label>G<input id="palg" type="number" min="0" max="255" step="1" inputmode="numeric"></label>
+      <label>B<input id="palb" type="number" min="0" max="255" step="1" inputmode="numeric"></label>
+    </div>
+    <div class="pal-cols">
+      <div class="pal-col">
+        <div class="pc-label">标准色</div>
+        <div class="pc-list" id="palstd"></div>
+      </div>
+      <div class="pal-col">
+        <div class="pc-label">最近使用</div>
+        <div class="pc-list" id="palrecent"></div>
+      </div>
+    </div>
+    <div class="modal-btns">
+      <button class="btn mini" id="palcancel">取消</button>
+      <button class="btn primary" id="palok">确定</button>
+    </div>
+  </div>
+</div>
 
 <div id="toast"></div>
 
@@ -366,6 +539,8 @@ output#volv{
   var screenErrs = {};   // device_id -> 读屏失败原因
   var screenOff = new Set();  // 被用户取消勾选的屏幕 key（默认选可控屏）
   var lastDevSig = '';
+  var selectionReady = false;   // 记忆恢复完成前不向 hub 回写选择
+  var lastSavedSel = null;
   var screensLoading = false;
   var screensReady = false;   // 第一次读屏完成后才结束骨架屏
 
@@ -408,7 +583,7 @@ output#volv{
     var box = $('devlist'), btn = $('termtoggle');
     if(!box || !btn) return;
     var body = $('termbody'), exp = $('termexpand');
-    box.classList.toggle('grid3', termExpanded);
+    box.classList.toggle('grid2', termExpanded);
     if(body) body.classList.toggle('open', termExpanded);
     if(exp) exp.classList.toggle('hidden', !termExpanded);
     btn.classList.toggle('up', termExpanded);
@@ -422,13 +597,21 @@ output#volv{
     if(os === 'linux') return '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 4h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-7v2h3v2H7v-2h3v-2H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v8h16V6H4z"/></svg>';
     return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>';
   }
+  var TERM_SKEL = '<div class="skel skel-term"></div><div class="skel skel-term"></div><div class="skel skel-term"></div>';
   function renderDevices(){
     var box = $('devlist');
+    if(!selectionReady){
+      // 记忆（/api/state）就位前保持骨架，避免“默认全选 → 记忆选中”跳一下
+      box.innerHTML = TERM_SKEL;
+      return;
+    }
     if(!devices.length){
       box.innerHTML = '<div class="empty">还没有终端接入</div>';
       updateHints();
       updateTermToggle();
       renderScreens();
+      renderLampScreens();
+      syncLockUI();
       renderLog();
       return;
     }
@@ -448,6 +631,9 @@ output#volv{
     Array.prototype.forEach.call(box.querySelectorAll('.term'), function(el){
       el.addEventListener('click', function(){
         var id = el.getAttribute('data-id');
+        var dev = null;
+        for(var i = 0; i < devices.length; i++){ if(devices[i].id === id){ dev = devices[i]; break; } }
+        if(!dev || !dev.online){ toast('终端已离线，不能选中'); return; }
         if(sel.has(id)) sel.delete(id); else sel.add(id);
         renderDevices();
       });
@@ -455,15 +641,33 @@ output#volv{
     updateHints();
     updateTermToggle();
     renderScreens();
+    renderLampScreens();
+    syncLockUI();
     renderLog();
+    saveSelection();
+    termRects = captureTerms();
+  }
+  function selKey(){
+    return devices.filter(function(d){ return d.online && sel.has(d.id); }).map(function(d){ return d.id; }).join(',');
+  }
+  // 选中状态变化就告诉 hub（含清空），刷新/重启后能恢复
+  function saveSelection(){
+    if(!selectionReady || lastSavedSel === null) return;
+    var k = selKey();
+    if(k === lastSavedSel) return;
+    lastSavedSel = k;
+    var arr = k ? k.split(',') : [];
+    try{
+      fetch('/api/selection', {
+        method: 'POST', headers: {'content-type': 'application/json'},
+        body: JSON.stringify({targets: arr})
+      });
+    }catch(e){}
   }
   function updateHints(){
-    var names = devices.filter(function(d){ return sel.has(d.id); }).map(function(d){ return d.name; });
-    var txt = names.length ? ('目标：' + names.join('、')) : '未选择目标设备';
-    $('volhint').textContent = txt;
-    // 全选：只要不是全选就显示；清空：只要选了东西就显示
-    var nDev = devices.length;
-    var nSel = devices.filter(function(d){ return sel.has(d.id); }).length;
+    // 全选：只要不是全选就显示；清空：只要选了东西就显示（只算在线终端）
+    var nDev = devices.filter(function(d){ return d.online; }).length;
+    var nSel = devices.filter(function(d){ return d.online && sel.has(d.id); }).length;
     $('selall').classList.toggle('hidden', nDev === 0 || nSel === nDev);
     $('selnone').classList.toggle('hidden', nSel === 0);
   }
@@ -471,11 +675,12 @@ output#volv{
   function applyDevices(list){
     devices = list;
     var ids = new Set(devices.map(function(d){ return d.id; }));
-    // 清掉已消失的设备
-    sel.forEach(function(id){ if(!ids.has(id)) sel.delete(id); });
-    // 首次加载：默认全选
+    // 清掉已消失的 / 已离线的设备选择
+    var online = new Set(devices.filter(function(d){ return d.online; }).map(function(d){ return d.id; }));
+    sel.forEach(function(id){ if(!ids.has(id) || !online.has(id)) sel.delete(id); });
+    // 首次加载：默认全选（只选在线的）
     if(!everLoaded && devices.length){
-      devices.forEach(function(d){ sel.add(d.id); });
+      devices.forEach(function(d){ if(d.online) sel.add(d.id); });
       everLoaded = true;
     }
     renderDevices();
@@ -511,7 +716,7 @@ output#volv{
   async function loadScreens(){
     if(screensLoading) return;
     var able = devices.filter(function(d){ return hasTool(d, 'display.screens'); }).map(function(d){ return d.id; });
-    if(!able.length){ screens = {}; screensReady = true; renderScreens(); return; }
+    if(!able.length){ screens = {}; screensReady = true; renderScreens(); renderLampScreens(); return; }
     screensLoading = true;
     try{
       var res = await invokeQuiet('display.screens', {}, able, 6000);
@@ -528,6 +733,7 @@ output#volv{
     }
     screensReady = true;
     renderScreens();
+    renderLampScreens();
   }
   function renderScreens(){
     var box = $('screens');
@@ -562,11 +768,9 @@ output#volv{
       } else {
         box.innerHTML = '<div class="empty">' + (has ? '读取屏幕中…' : '没有支持亮度的设备') + '</div>';
       }
-      $('brhint').textContent = '';
       return;
     }
     box.innerHTML = html;
-    $('brhint').textContent = '已选 ' + nOn + ' 块屏';
     Array.prototype.forEach.call(box.querySelectorAll('.schip'), function(el){
       el.addEventListener('click', function(){
         if(el.classList.contains('off')){ toast('这块屏不受控（DDC/CI 未响应或平台不支持）'); return; }
@@ -594,14 +798,14 @@ output#volv{
       }
     });
     if(!jobs.length){ toast('请先选择目标设备，并至少勾选一块可控屏幕'); return; }
-    if(btn) btn.disabled = true;
+    if(btn){ btn.disabled = true; btn.classList.add('loading'); }
     try{
       for(var i = 0; i < jobs.length; i++){
         await invoke('display.brightness', jobs[i].params, null, [jobs[i].dev.id]);
       }
       await loadScreens();
     } finally {
-      if(btn) btn.disabled = false;
+      if(btn){ btn.disabled = false; btn.classList.remove('loading'); }
     }
   }
 
@@ -686,18 +890,18 @@ output#volv{
 
   // ---------- 指令 ----------
   function targets(){
-    var arr = devices.filter(function(d){ return sel.has(d.id); }).map(function(d){ return d.id; });
+    var arr = devices.filter(function(d){ return sel.has(d.id) && d.online; }).map(function(d){ return d.id; });
     return arr;
   }
-  async function invoke(action, params, btn, targetIds){
+  async function invoke(action, params, btn, targetIds, waitMs){
     var t = targetIds || targets();
     if(!t.length){ toast('请先在左侧选择目标设备'); return null; }
-    if(btn){ btn.disabled = true; }
+    if(btn){ btn.disabled = true; btn.classList.add('loading'); }
     try{
       var r = await fetch('/api/actions/invoke', {
         method: 'POST',
         headers: {'content-type': 'application/json'},
-        body: JSON.stringify({action: action, params: params, targets: t, wait_ms: 3000})
+        body: JSON.stringify({action: action, params: params, targets: t, wait_ms: waitMs || 3000})
       });
       var j = await r.json();
       if(!j.ok){ toast('失败：' + (j.error || 'unknown')); return j; }
@@ -716,25 +920,27 @@ output#volv{
     }catch(e){
       toast('请求失败：' + e);
     }finally{
-      if(btn){ btn.disabled = false; }
+      if(btn){ btn.disabled = false; btn.classList.remove('loading'); }
     }
   }
 
   // ---------- 事件绑定 ----------
+  function syncRange(el){ el.style.setProperty('--p', el.value + '%'); }
   $('vol').addEventListener('input', function(){
     $('volv').textContent = this.value;
+    syncRange(this);
   });
   $('volgo').addEventListener('click', function(){
     invoke('audio.volume', {level: parseInt($('vol').value, 10)}, this);
   });
   $('br').addEventListener('input', function(){
     $('brv').textContent = this.value;
+    syncRange(this);
   });
+  syncRange($('vol'));
+  syncRange($('br'));
   $('brgo').addEventListener('click', function(){
     applyBrightness(this);
-  });
-  $('brrefresh').addEventListener('click', function(){
-    loadScreens();
   });
   $('saygo').addEventListener('click', function(){
     var text = $('saytext').value.trim();
@@ -744,6 +950,210 @@ output#volv{
   $('saytext').addEventListener('keydown', function(e){
     if(e.key === 'Enter'){ $('saygo').click(); }
   });
+  // 预设音频按钮：audio.play {preset:N}
+  Array.prototype.forEach.call(document.querySelectorAll('#presets .preset'), function(b){
+    b.addEventListener('click', function(){
+      invoke('audio.play', {preset: parseInt(b.getAttribute('data-preset'), 10)}, b);
+    });
+  });
+
+  // ---------- 屏幕当灯：标准色块 + 调色盘弹窗（含 RGB 输入） ----------
+  var LAMP_NAMED = {white:'#ffffff', warm:'#fff5e1', red:'#ff0000', yellow:'#ffff00', green:'#00ff00', blue:'#0000ff', black:'#000000'};
+  var lampColor = 'white';
+  var palHSV = {h: 0, s: 0, v: 1};
+  var palHexVal = '#ffffff';
+  function hex2(n){ var s = Math.max(0, Math.min(255, Math.round(n))).toString(16).toUpperCase(); return s.length < 2 ? '0' + s : s; }
+  function hsvToRgb(h, s, v){
+    var c = v * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c, r = 0, g = 0, b = 0;
+    if(h < 60){ r = c; g = x; } else if(h < 120){ r = x; g = c; }
+    else if(h < 180){ g = c; b = x; } else if(h < 240){ g = x; b = c; }
+    else if(h < 300){ r = x; b = c; } else { r = c; b = x; }
+    return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+  }
+  function rgbToHsv(r, g, b){
+    r /= 255; g /= 255; b /= 255;
+    var mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, h = 0;
+    if(d !== 0){
+      if(mx === r) h = 60 * (((g - b) / d) % 6);
+      else if(mx === g) h = 60 * ((b - r) / d + 2);
+      else h = 60 * ((r - g) / d + 4);
+    }
+    if(h < 0) h += 360;
+    return {h: h, s: mx === 0 ? 0 : d / mx, v: mx};
+  }
+  function hexOfColor(c){ return c && c.charAt(0) === '#' ? c : (LAMP_NAMED[c] || '#ffffff'); }
+  function updateLampUI(){
+    var dot = $('lampdot'), hex = $('lamphex');
+    if(dot) dot.style.background = hexOfColor(lampColor);
+    if(hex){
+      var hx = hexOfColor(lampColor);
+      var rr = parseInt(hx.substr(1, 2), 16) || 0, gg = parseInt(hx.substr(3, 2), 16) || 0, bb = parseInt(hx.substr(5, 2), 16) || 0;
+      hex.textContent = rr + ', ' + gg + ', ' + bb;
+    }
+  }
+  // 调色盘里的两列：标准色（固定不动） + 最近使用（点“使用”后才记入，排最前）
+  var STD_COLORS = ['#ffffff','#fff5e1','#ff0000','#ff7a00','#ffff00','#b6ff00','#00ff00','#00ffff','#0000ff','#7a00ff','#ff00ff','#ff4fa3','#808080','#000000'];
+  function swHex(c){ return hexOfColor(c).toLowerCase(); }
+  function loadRecent(){
+    try{
+      var a = JSON.parse(localStorage.getItem('bs.lamprecent') || '[]');
+      return Array.isArray(a) ? a.filter(function(x){ return typeof x === 'string' && /^#[0-9a-fA-F]{6}$/.test(x); }) : [];
+    }catch(e){ return []; }
+  }
+  function pushRecent(color){
+    var hex = hexOfColor(color);
+    if(!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
+    var k = hex.toLowerCase();
+    var a = loadRecent().filter(function(x){ return x.toLowerCase() !== k; });
+    a.unshift(hex.toUpperCase());
+    if(a.length > 12) a = a.slice(0, 12);
+    try{ localStorage.setItem('bs.lamprecent', JSON.stringify(a)); }catch(e){}
+  }
+  function palMarkSwatches(){
+    var cur = swHex(palHexVal);
+    Array.prototype.forEach.call(document.querySelectorAll('#palstd .sw, #palrecent .sw'), function(b){
+      b.classList.toggle('on', swHex(b.getAttribute('data-color')) === cur);
+    });
+  }
+  function renderPalSwatches(){
+    var std = $('palstd'), rec = $('palrecent');
+    if(!std || !rec) return;
+    std.innerHTML = STD_COLORS.map(function(c){
+      return '<button class="sw" data-color="' + c + '" style="background:' + c + '"></button>';
+    }).join('');
+    var recent = loadRecent();
+    rec.innerHTML = recent.length ? recent.map(function(c){
+      return '<button class="sw" data-color="' + c + '" style="background:' + c + '"></button>';
+    }).join('') : '<span class="pc-empty">暂无</span>';
+    Array.prototype.forEach.call(document.querySelectorAll('#palstd .sw, #palrecent .sw'), function(b){
+      b.addEventListener('click', function(){
+        var hex = b.getAttribute('data-color');
+        palHSV = rgbToHsv(parseInt(hex.substr(1, 2), 16) || 0, parseInt(hex.substr(3, 2), 16) || 0, parseInt(hex.substr(5, 2), 16) || 0);
+        $('palhue').value = Math.round(palHSV.h);
+        palSync();
+      });
+    });
+    palMarkSwatches();
+  }
+  $('lampcur').addEventListener('click', function(){ openPalette(); });
+  $('lampon').addEventListener('click', function(){
+    var btn = this;
+    var jobs = [];
+    devices.forEach(function(d){
+      if(!sel.has(d.id) || !hasTool(d, 'display.lamp')) return;
+      var list = screens[d.id];
+      if(!list || !list.length){ jobs.push({dev: d, screen: 'all'}); return; }
+      var chosen = list.filter(function(s){ return !lampScreenOff.has(lampKey(d, s)); });
+      if(!chosen.length) return;
+      var scr = chosen.length === list.length ? 'all' : chosen.map(function(s){ return String(s.index); }).join(',');
+      jobs.push({dev: d, screen: scr});
+    });
+    if(!jobs.length){ toast('请先选择终端和至少一块屏幕'); return; }
+    // 点“使用”才记入最近使用（排最前）
+    pushRecent(lampColor);
+    btn.disabled = true; btn.classList.add('loading');
+    (async function(){
+      try{
+        for(var i = 0; i < jobs.length; i++){
+          await invoke('display.lamp', {op: 'on', screen: jobs[i].screen, color: lampColor}, null, [jobs[i].dev.id]);
+        }
+      } finally {
+        btn.disabled = false; btn.classList.remove('loading');
+      }
+    })();
+  });
+  $('lampoff').addEventListener('click', function(){
+    invoke('display.lamp', {op: 'off'}, this);
+  });
+  // 调色盘
+  function palVisuals(hex){
+    $('palsv').style.backgroundColor = 'hsl(' + palHSV.h + ',100%,50%)';
+    $('palcur').style.left = (palHSV.s * 100) + '%';
+    $('palcur').style.top = ((1 - palHSV.v) * 100) + '%';
+    $('palprev').style.background = hex;
+    $('palhex').textContent = hex;
+    palHexVal = hex;
+    palMarkSwatches();
+  }
+  function palSync(){
+    var rgb = hsvToRgb(palHSV.h, palHSV.s, palHSV.v);
+    palVisuals('#' + hex2(rgb[0]) + hex2(rgb[1]) + hex2(rgb[2]));
+    $('palr').value = rgb[0]; $('palg').value = rgb[1]; $('palb').value = rgb[2];
+  }
+  function palSyncFromRgb(r, g, b){
+    palHSV = rgbToHsv(r, g, b);
+    $('palhue').value = Math.round(palHSV.h);
+    palVisuals('#' + hex2(r) + hex2(g) + hex2(b));
+  }
+  function openPalette(){
+    var hex = hexOfColor(lampColor);
+    palHSV = rgbToHsv(parseInt(hex.substr(1, 2), 16), parseInt(hex.substr(3, 2), 16), parseInt(hex.substr(5, 2), 16));
+    $('palhue').value = Math.round(palHSV.h);
+    renderPalSwatches();
+    palSync();
+    $('palmodal').classList.remove('hidden');
+  }
+  function closePalette(){ $('palmodal').classList.add('hidden'); }
+  $('palcancel').addEventListener('click', closePalette);
+  $('palmask').addEventListener('click', closePalette);
+  $('palok').addEventListener('click', function(){
+    lampColor = /^#[0-9A-Fa-f]{6}$/.test(palHexVal) ? palHexVal : '#ffffff';
+    try{ localStorage.setItem('bs.lampcolor', lampColor); }catch(e){}
+    closePalette();
+    updateLampUI();
+  });
+  var palDrag = false;
+  function palFromEvent(e){
+    var r = $('palsv').getBoundingClientRect();
+    var cx = (e.touches ? e.touches[0].clientX : e.clientX), cy = (e.touches ? e.touches[0].clientY : e.clientY);
+    palHSV.s = Math.max(0, Math.min(1, (cx - r.left) / r.width));
+    palHSV.v = Math.max(0, Math.min(1, 1 - (cy - r.top) / r.height));
+    palSync();
+  }
+  $('palsv').addEventListener('pointerdown', function(e){ palDrag = true; try{ this.setPointerCapture(e.pointerId); }catch(_){} palFromEvent(e); });
+  $('palsv').addEventListener('pointermove', function(e){ if(palDrag) palFromEvent(e); });
+  $('palsv').addEventListener('pointerup', function(){ palDrag = false; });
+  $('palsv').addEventListener('pointercancel', function(){ palDrag = false; });
+  $('palhue').addEventListener('input', function(){ palHSV.h = parseFloat(this.value) || 0; palSync(); });
+  ['palr', 'palg', 'palb'].forEach(function(id){
+    $(id).addEventListener('input', function(){
+      palSyncFromRgb(parseInt($('palr').value, 10) || 0, parseInt($('palg').value, 10) || 0, parseInt($('palb').value, 10) || 0);
+    });
+  });
+  try{ var lcSaved = localStorage.getItem('bs.lampcolor'); if(lcSaved) lampColor = lcSaved; }catch(e){}
+  updateLampUI();
+  // 灯屏选择（与亮度卡片同一套 screens 数据；key 按设备 + 屏序号）
+  var lampScreenOff = new Set();
+  function lampKey(dev, s){ return dev.id + '::' + (dev.os === 'linux' ? s.device : String(s.index)); }
+  function renderLampScreens(){
+    var box = $('lampscreens');
+    if(!box) return;
+    var html = '';
+    devices.forEach(function(d){
+      if(!sel.has(d.id) || !hasTool(d, 'display.lamp')) return;
+      var list = screens[d.id];
+      if(!list) return;
+      list.forEach(function(s){
+        var k = lampKey(d, s);
+        var on = !lampScreenOff.has(k);
+        var label = d.name + ' · ' + (s.name || s.device || s.hw_code || ('#' + s.index));
+        html += '<span class="schip ' + (on ? 'on' : '') + '" data-lk="' + esc(k) + '">' + esc(label) + '</span>';
+      });
+    });
+    if(!html){
+      var has = devices.some(function(d){ return sel.has(d.id) && hasTool(d, 'display.lamp'); });
+      box.innerHTML = has ? ('<div class="empty">' + (screensReady ? '无屏幕信息' : '读取屏幕中…') + '</div>') : '';
+      return;
+    }
+    box.innerHTML = html;
+    Array.prototype.forEach.call(box.querySelectorAll('.schip'), function(el){
+      el.addEventListener('click', function(){
+        var k = el.getAttribute('data-lk');
+        if(lampScreenOff.has(k)) lampScreenOff.delete(k); else lampScreenOff.add(k);
+        renderLampScreens();
+      });
+    });
+  }
   $('selall').addEventListener('click', function(){
     devices.forEach(function(d){ sel.add(d.id); });
     renderDevices();
@@ -752,11 +1162,235 @@ output#volv{
     sel.clear();
     renderDevices();
   });
+  // 展开/折叠、窗口宽度变化时，终端块位置与宽度平滑过渡（FLIP）
+  var termRects = {};
+  var termResizeRaf = 0;
+  function captureTerms(){
+    var map = {};
+    Array.prototype.forEach.call(document.querySelectorAll('#devlist .term'), function(el){
+      var tr = el.style.transform;
+      if(tr) el.style.transform = 'none';
+      var r = el.getBoundingClientRect();
+      if(tr) el.style.transform = tr;
+      map[el.getAttribute('data-id')] = { l: r.left, t: r.top, w: r.width, h: r.height };
+    });
+    return map;
+  }
+  function playFlip(prev, dur){
+    if(!prev) return;
+    Array.prototype.forEach.call(document.querySelectorAll('#devlist .term'), function(el){
+      var a = prev[el.getAttribute('data-id')];
+      if(!a) return;
+      el.style.transition = 'none';
+      el.style.transform = '';
+      var r = el.getBoundingClientRect();
+      var dx = a.l - r.left, dy = a.t - r.top;
+      var sx = r.width ? a.w / r.width : 1, sy = r.height ? a.h / r.height : 1;
+      if(Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(sx - 1) < 0.005 && Math.abs(sy - 1) < 0.005) return;
+      el.style.transformOrigin = 'top left';
+      el.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(' + sx + ',' + sy + ')';
+      el.getBoundingClientRect();   // 强制 reflow，让起始状态生效
+      el.style.transition = 'transform ' + (dur || 260) + 'ms cubic-bezier(.22,.9,.25,1)';
+      el.style.transform = '';
+      el.addEventListener('transitionend', function on(){
+        el.style.transition = ''; el.style.transformOrigin = ''; el.style.transform = '';
+        el.removeEventListener('transitionend', on);
+      });
+    });
+  }
   $('termtoggle').addEventListener('click', function(){
+    var prev = termRects;
     termExpanded = !termExpanded;
     updateTermToggle();
+    termRects = captureTerms();
+    playFlip(prev, 280);
   });
-  window.addEventListener('resize', function(){ updateTermToggle(); });
+  window.addEventListener('resize', function(){
+    updateTermToggle();
+    if(termResizeRaf) return;
+    termResizeRaf = requestAnimationFrame(function(){
+      termResizeRaf = 0;
+      var prev = termRects;
+      termRects = captureTerms();
+      playFlip(prev, 160);
+    });
+  });
+
+  // ---------- 命令卡片排序（点标题 → 移到最顶/移到最末，localStorage 记住） ----------
+  var cmdMenu = null;
+  function cmdPanels(){
+    return Array.prototype.slice.call(document.querySelectorAll('#cmds .ops > .panel'));
+  }
+  function closeCmdMenu(){
+    if(cmdMenu && cmdMenu.parentNode) cmdMenu.parentNode.removeChild(cmdMenu);
+    cmdMenu = null;
+  }
+  function saveCmdOrder(){
+    try{
+      localStorage.setItem('bs.cmdorder', JSON.stringify(cmdPanels().map(function(p){ return p.getAttribute('data-cmd'); })));
+    }catch(e){}
+  }
+  function applyCmdOrder(order){
+    var ops = document.querySelector('#cmds .ops');
+    if(!ops || !order || !order.length) return;
+    var seen = {};
+    order.forEach(function(k){
+      var p = ops.querySelector('.panel[data-cmd="' + k + '"]');
+      if(p){ ops.appendChild(p); seen[k] = true; }
+    });
+    // 不在旧记录里的新卡片（比如后来加的 lamp）放到最后
+    cmdPanels().forEach(function(p){
+      var k = p.getAttribute('data-cmd');
+      if(!seen[k]) ops.appendChild(p);
+    });
+  }
+  function moveCmd(panel, toTop){
+    var ops = panel.parentNode;
+    if(toTop) ops.insertBefore(panel, ops.firstChild); else ops.appendChild(panel);
+    saveCmdOrder();
+  }
+  function openCmdMenu(panel, ph){
+    closeCmdMenu();
+    var m = document.createElement('div');
+    m.className = 'cmdmenu';
+    m.innerHTML = '<button class="cmdmi" data-act="top">移到最顶</button><button class="cmdmi" data-act="bottom">移到最末</button>';
+    ph.appendChild(m);
+    cmdMenu = m;
+    Array.prototype.forEach.call(m.querySelectorAll('.cmdmi'), function(b){
+      b.addEventListener('click', function(e){
+        e.stopPropagation();
+        moveCmd(panel, b.getAttribute('data-act') === 'top');
+        closeCmdMenu();
+      });
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#cmds .ops > .panel > .ph'), function(ph){
+    ph.classList.add('clickable');
+    ph.addEventListener('click', function(e){
+      if(e.target && e.target.closest && e.target.closest('button')) return;
+      if(cmdMenu && cmdMenu.parentNode === ph){ closeCmdMenu(); return; }
+      openCmdMenu(ph.parentNode, ph);
+    });
+  });
+  document.addEventListener('click', function(e){
+    if(!cmdMenu) return;
+    if(cmdMenu.contains(e.target) || (cmdMenu.parentNode && cmdMenu.parentNode.contains(e.target))) return;
+    closeCmdMenu();
+  });
+
+  // ---------- Web App 行为：禁双指/手势缩放 ----------
+  document.addEventListener('gesturestart', function(e){ e.preventDefault(); }, { passive: false });
+  document.addEventListener('gesturechange', function(e){ e.preventDefault(); }, { passive: false });
+  document.addEventListener('gestureend', function(e){ e.preventDefault(); }, { passive: false });
+  document.addEventListener('touchmove', function(e){
+    if(e.touches && e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('dblclick', function(e){ e.preventDefault(); }, { passive: false });
+  try{
+    var savedCmdOrder = JSON.parse(localStorage.getItem('bs.cmdorder') || 'null');
+    if(savedCmdOrder && savedCmdOrder.length) applyCmdOrder(savedCmdOrder);
+  }catch(e){}
+
+  // ---------- 设备锁（device.lock） ----------
+  var lockStatus = {};      // device_id -> {ok, code, msg, result}
+  var lockLoading = false;
+  function lockNormEntries(x){
+    var r = x && x.result;
+    if(!r || x.code !== 0) return [];
+    var list = [];
+    if(Array.isArray(r.groups) && r.groups.length){
+      r.groups.forEach(function(g){
+        if(g.lockable === false) return;
+        list.push({ target: g.group, name: (g.name || g.group), locked: g.locked === true });
+      });
+    } else if(Array.isArray(r.devices)){
+      r.devices.forEach(function(d){
+        if(d.lockable === false) return;
+        list.push({ target: d.builtin ? 'builtin' : d.key, name: (d.kind ? d.kind + ' ' : '') + (d.name || d.key), locked: d.locked === true });
+      });
+    }
+    return list;
+  }
+  function renderLockList(){
+    var box = $('locklist');
+    if(!box) return;
+    var any = devices.some(function(d){ return sel.has(d.id) && hasTool(d, 'device.lock'); });
+    if(!any){ box.innerHTML = ''; return; }
+    var html = '';
+    devices.forEach(function(d){
+      if(!sel.has(d.id) || !hasTool(d, 'device.lock')) return;
+      var x = lockStatus[d.id];
+      if(!x){
+        html += '<div class="lockdev"><div class="lockhead"><span class="lockname">' + esc(d.name) + '</span><span class="lockmsg">读取状态中…</span></div></div>';
+        return;
+      }
+      var msg = x.msg || '';
+      var r = x.result || {};
+      if(r.requires_reboot && r.locked !== false) msg += '（需重启生效）';
+      html += '<div class="lockdev"><div class="lockhead"><span class="lockname">' + esc(d.name) + '</span><span class="lockmsg">' + esc(msg) + '</span></div>';
+      if(x.code !== 0) html += '<div class="lockempty">' + esc(x.msg || '读取失败') + '</div>';
+      var entries = lockNormEntries(x);
+      if(!entries.length) html += '<div class="lockempty">无可锁设备</div>';
+      entries.forEach(function(en){
+        html += '<div class="lockrow">' +
+          '<span class="lkdot ' + (en.locked ? 'on' : 'off') + '"></span>' +
+          '<span class="lkname">' + esc(en.name) + (en.target === 'builtin' || en.target === 'i8042:builtin' ? '（内置）' : '') + '</span>' +
+          '<span class="lktarget">' + esc(en.target) + '</span>' +
+          '<button class="btn mini lkbtn" data-dev="' + esc(d.id) + '" data-target="' + esc(en.target) + '" data-op="' + (en.locked ? 'off' : 'on') + '">' + (en.locked ? '解锁' : '锁') + '</button>' +
+        '</div>';
+      });
+      html += '</div>';
+    });
+    box.innerHTML = html;
+    Array.prototype.forEach.call(box.querySelectorAll('.lkbtn'), function(b){
+      b.addEventListener('click', function(){
+        if(b.disabled) return;
+        var did = b.getAttribute('data-dev');
+        b.disabled = true; b.classList.add('loading');
+        invoke('device.lock', {op: b.getAttribute('data-op'), target: b.getAttribute('data-target')}, null, [did], 15000).then(function(j){
+          delete lockStatus[did];
+          setTimeout(function(){ loadLockStatus([did], true); }, (j && j.pending > 0) ? 3000 : 400);
+        }, function(){ b.disabled = false; b.classList.remove('loading'); });
+      });
+    });
+  }
+  async function loadLockStatus(ids, force){
+    ids = (ids || devices.filter(function(d){ return sel.has(d.id) && hasTool(d, 'device.lock'); }).map(function(d){ return d.id; }))
+      .filter(function(id){ return force || !lockStatus[id]; });
+    if(!ids.length){ renderLockList(); return; }
+    if(lockLoading) return;
+    lockLoading = true;
+    try{
+      var res = await invokeQuiet('device.lock', {op: 'status'}, ids, 8000);
+      res.forEach(function(x){ if(x.device_id) lockStatus[x.device_id] = x; });
+    } finally { lockLoading = false; }
+    renderLockList();
+  }
+  function syncLockUI(){
+    var need = devices.filter(function(d){ return sel.has(d.id) && hasTool(d, 'device.lock') && !lockStatus[d.id]; }).map(function(d){ return d.id; });
+    if(need.length && !lockLoading){ loadLockStatus(need); }
+    else { renderLockList(); }
+  }
+  function lockBuiltinAction(op, btn){
+    var ids = devices.filter(function(d){ return sel.has(d.id) && hasTool(d, 'device.lock'); }).map(function(d){ return d.id; });
+    if(!ids.length){ toast('请先选择支持设备锁的终端'); return; }
+    btn.disabled = true; btn.classList.add('loading');
+    (async function(){
+      try{
+        for(var i = 0; i < ids.length; i++){
+          var j = await invoke('device.lock', {op: op, target: 'builtin'}, null, [ids[i]], 15000);
+          delete lockStatus[ids[i]];
+          (function(id, pending){
+            setTimeout(function(){ loadLockStatus([id], true); }, pending ? 3000 : 400);
+          })(ids[i], j && j.pending > 0);
+        }
+      } finally {
+        btn.disabled = false; btn.classList.remove('loading');
+      }
+    })();
+  }
+  $('lockbuiltinon').addEventListener('click', function(){ lockBuiltinAction('on', this); });
+  $('lockbuiltinoff').addEventListener('click', function(){ lockBuiltinAction('off', this); });
 
   // ---------- 记忆（hub 端持久化） ----------
   function applyState(last, dl, restoreUi){
@@ -767,6 +1401,7 @@ output#volv{
       if(lv && lv.params && typeof lv.params.level !== 'undefined'){
         $('vol').value = lv.params.level;
         $('volv').textContent = lv.params.level;
+        syncRange($('vol'));
       }
       var ls = uiLast['audio.speak'];
       if(ls && ls.params && typeof ls.params.text === 'string' && ls.params.text){
@@ -776,17 +1411,23 @@ output#volv{
       if(lb && lb.params && typeof lb.params.level !== 'undefined'){
         $('br').value = lb.params.level;
         $('brv').textContent = lb.params.level;
+        syncRange($('br'));
       }
-      // 恢复上次的目标选择（只保留仍存在的设备）
-      var latest = null;
-      Object.keys(uiLast).forEach(function(k){
-        var v = uiLast[k];
-        if(v && v.at && (!latest || v.at > latest.at)) latest = v;
-      });
-      if(latest && Array.isArray(latest.targets) && latest.targets.length){
-        var exist = new Set(devices.map(function(d){ return d.id; }));
-        var keep = latest.targets.filter(function(id){ return exist.has(id); });
-        if(keep.length){ sel = new Set(keep); }
+      // 恢复上次的目标选择：优先用专门的 __selection（含空选/清空）；否则退回最近一次操作的目标
+      var onl = new Set(devices.filter(function(d){ return d.online; }).map(function(d){ return d.id; }));
+      var selRec = uiLast['__selection'];
+      if(selRec && Array.isArray(selRec.targets)){
+        sel = new Set(selRec.targets.filter(function(id){ return onl.has(id); }));
+      } else {
+        var latest = null;
+        Object.keys(uiLast).forEach(function(k){
+          var v = uiLast[k];
+          if(v && v.at && (!latest || v.at > latest.at)) latest = v;
+        });
+        if(latest && Array.isArray(latest.targets) && latest.targets.length){
+          var keep = latest.targets.filter(function(id){ return onl.has(id); });
+          if(keep.length){ sel = new Set(keep); }
+        }
       }
     } else {
       // 别的页面改了数值 → 本页空闲时同步过来
@@ -795,6 +1436,7 @@ output#volv{
         if(document.activeElement !== $('vol')){
           $('vol').value = lv2.params.level;
           $('volv').textContent = lv2.params.level;
+          syncRange($('vol'));
         }
       }
       var lb2 = uiLast['display.brightness'];
@@ -802,6 +1444,7 @@ output#volv{
         if(document.activeElement !== $('br')){
           $('br').value = lb2.params.level;
           $('brv').textContent = lb2.params.level;
+          syncRange($('br'));
         }
       }
     }
@@ -819,11 +1462,19 @@ output#volv{
     ind.style.transform = 'translateX(' + a.offsetLeft + 'px)';
     ind.style.opacity = '1';
   }
-  function showModule(id){
+  function showModule(id, dir){
     if(!MODS[id]) id = 'console';
+    curMod = id;
     Object.keys(MODS).forEach(function(k){
       var el = $(MODS[k]);
-      if(el) el.classList.toggle('hidden', k !== id);
+      if(!el) return;
+      var target = (k === id);
+      el.classList.toggle('hidden', !target);
+      if(target && dir){
+        el.classList.remove('in-l', 'in-r');
+        void el.offsetWidth;
+        el.classList.add(dir > 0 ? 'in-r' : 'in-l');
+      }
     });
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function(b){
       b.classList.toggle('on', b.getAttribute('data-mod') === id);
@@ -832,11 +1483,98 @@ output#volv{
   }
   window.addEventListener('resize', moveTabInd);
   Array.prototype.forEach.call(document.querySelectorAll('.tab'), function(b){
-    b.addEventListener('click', function(){ showModule(b.getAttribute('data-mod')); });
+    b.addEventListener('click', function(){
+      var id = b.getAttribute('data-mod');
+      if(id === curMod) return;
+      var d = MOD_ORDER.indexOf(id) - MOD_ORDER.indexOf(curMod);
+      showModule(id, d >= 0 ? 1 : -1);
+    });
   });
   showModule('console');
 
+  // ---------- 左右滑动切换模块（触屏 + 触控板横向滚动） ----------
+  var MOD_ORDER = ['console', 'progress', 'blackboard'];
+  var curMod = 'console';
+  function stepModule(dir){
+    var i = MOD_ORDER.indexOf(curMod);
+    if(i < 0) i = 0;
+    var n = (i + dir + MOD_ORDER.length) % MOD_ORDER.length;
+    showModule(MOD_ORDER[n], dir);
+  }
+  function gestureBlocked(t){
+    if(!t) return false;
+    // 弹窗（调色盘）打开时，禁止左右滑动切模块
+    var pm = document.getElementById('palmodal');
+    if(pm && !pm.classList.contains('hidden')) return true;
+    var tag = (t.tagName || '').toUpperCase();
+    if(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return true;
+    if(t.isContentEditable) return true;
+    for(var el = t; el && el !== document.body; el = el.parentElement){
+      if(!el.classList) continue;
+      if(el.classList.contains('tabs')) return true;
+      if(el.classList.contains('terminals') && el.scrollWidth > el.clientWidth + 1) return true;
+      if(el.classList.contains('termbody') && el.scrollWidth > el.clientWidth + 1) return true;
+      if((el.classList.contains('cmds') || el.classList.contains('oplog')) && el.scrollWidth > el.clientWidth + 1) return true;
+    }
+    return false;
+  }
+  var touchXY = null;
+  document.addEventListener('touchstart', function(e){
+    if(e.touches.length !== 1 || gestureBlocked(e.target)){ touchXY = null; return; }
+    touchXY = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+  }, { passive: true });
+  document.addEventListener('touchend', function(e){
+    if(!touchXY) return;
+    var t = e.changedTouches && e.changedTouches[0];
+    if(!t){ touchXY = null; return; }
+    var dx = t.clientX - touchXY.x, dy = t.clientY - touchXY.y, dt = Date.now() - touchXY.t;
+    touchXY = null;
+    if(dt > 800) return;
+    if(Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5){ stepModule(dx < 0 ? 1 : -1); }
+  }, { passive: true });
+  var wheelAcc = 0, wheelLock = 0;
+  document.addEventListener('wheel', function(e){
+    if(Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    if(gestureBlocked(e.target)) return;
+    var now = Date.now();
+    if(now < wheelLock) return;
+    wheelAcc += e.deltaX;
+    if(Math.abs(wheelAcc) > 80){
+      var d = wheelAcc > 0 ? 1 : -1;
+      wheelAcc = 0; wheelLock = now + 600;
+      stepModule(d);
+    } else {
+      clearTimeout(window._wheelT);
+      window._wheelT = setTimeout(function(){ wheelAcc = 0; }, 200);
+    }
+  }, { passive: true });
+
   // ---------- 初始加载 ----------
+  async function refreshAll(){
+    try{
+      var rd = await fetch('/api/devices');
+      var jd = await rd.json();
+      if(jd.ok) applyDevices(jd.devices || []);
+    }catch(e){}
+    try{
+      var rh = await fetch('/api/history');
+      var jh = await rh.json();
+      if(jh.ok){ history = jh.history || []; renderLog(); }
+    }catch(e){}
+    try{
+      var rs = await fetch('/api/state');
+      var js2 = await rs.json();
+      if(js2.ok){ applyState(js2.last || {}, js2.device_last || {}, true); }
+    }catch(e){}
+    await loadScreens();
+    await loadStatus();
+  }
+  $('refreshbtn').addEventListener('click', function(){
+    // 等同页面刷新：重新请求页面本体（走骨架屏→完整加载流程）
+    var b = this;
+    b.classList.add('spin');
+    setTimeout(function(){ location.reload(); }, 60);
+  });
   async function loadStatus(){
     try{
       var r = await fetch('/api/status');
@@ -856,12 +1594,16 @@ output#volv{
       if(jh.ok){ history = jh.history || []; }
       renderLog();
     }catch(e){ renderLog(); }
+    var stLast = null, stDl = null, stOk = false;
     try{
       var rs = await fetch('/api/state');
       var js2 = await rs.json();
-      if(js2.ok){ applyState(js2.last || {}, js2.device_last || {}, true); }
+      if(js2.ok){ stLast = js2.last || {}; stDl = js2.device_last || {}; stOk = true; }
     }catch(e){}
-    // 记忆值已就位再显示控制区（避免先显默认值再跳一下）
+    // 设备 + 记忆都就位才结束骨架屏（避免先显默认全选再跳回记忆选中）
+    selectionReady = true;
+    if(stOk){ applyState(stLast, stDl, true); } else { renderDevices(); }
+    lastSavedSel = selKey();
     document.body.classList.remove('loading');
     loadScreens();
     loadStatus();

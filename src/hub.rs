@@ -82,6 +82,45 @@ fn state_path() -> std::path::PathBuf {
     crate::config::config_dir().join("hub_state.json")
 }
 
+/// 操作日志文件（JSONL，按条追加；每次变更追加一份，加载时同 command_id 取最后一条）
+fn oplog_path() -> std::path::PathBuf {
+    crate::config::config_dir().join("logs").join("oplog.jsonl")
+}
+
+fn load_oplog() -> (HashMap<String, Value>, VecDeque<String>) {
+    let mut recs: HashMap<String, Value> = HashMap::new();
+    if let Ok(s) = std::fs::read_to_string(oplog_path()) {
+        for line in s.lines() {
+            let line = line.trim();
+            if line.is_empty() { continue; }
+            if let Ok(v) = serde_json::from_str::<Value>(line) {
+                if let Some(id) = v.get("command_id").and_then(|x| x.as_str()) {
+                    recs.insert(id.to_string(), v);
+                }
+            }
+        }
+    }
+    let mut order: Vec<String> = recs.keys().cloned().collect();
+    order.sort_by(|a, b| {
+        let ta = recs.get(a).and_then(|r| r.get("at")).and_then(|x| x.as_u64()).unwrap_or(0);
+        let tb = recs.get(b).and_then(|r| r.get("at")).and_then(|x| x.as_u64()).unwrap_or(0);
+        tb.cmp(&ta)
+    });
+    if order.len() > HISTORY_MAX { order.truncate(HISTORY_MAX); }
+    let keep: std::collections::HashSet<String> = order.iter().cloned().collect();
+    recs.retain(|k, _| keep.contains(k));
+    (recs, VecDeque::from(order))
+}
+
+fn append_oplog(rec: &Value) {
+    let p = oplog_path();
+    if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+        use std::io::Write;
+        let _ = writeln!(f, "{}", rec);
+    }
+}
+
 impl Inner {
     fn load_state(path: &std::path::Path) -> (HashMap<String, Value>, HashMap<String, Value>) {
         let empty = (HashMap::new(), HashMap::new());
@@ -104,7 +143,8 @@ impl Inner {
 impl Hub {
     pub fn new(name: &str) -> Arc<Hub> {
         let (last, device_last) = Inner::load_state(&state_path());
-        let inner = Inner { last, device_last, ..Inner::default() };
+        let (records, order) = load_oplog();
+        let inner = Inner { last, device_last, records, order, ..Inner::default() };
         #[cfg(debug_assertions)]
         log("debug 构建：控制台 HTML 从 src/console.html 实时读取（改完刷新即可，不用重编译）");
         Arc::new(Hub {
@@ -174,6 +214,7 @@ impl Hub {
             ("GET", "/api/agent/poll") => self.poll(req),
             ("POST", "/api/agent/result") => self.result(req),
             ("POST", "/api/actions/invoke") => self.invoke(req),
+            ("POST", "/api/selection") => self.set_selection(req),
             _ => Reply::Json(404, json!({"ok": false, "error": "not_found"})),
         }
     }
@@ -307,6 +348,26 @@ impl Hub {
         }
     }
 
+    /// 控制台终端选择记忆（包含“清空”状态）：写进 hub_state.json 的 last["__selection"]
+    fn set_selection(&self, req: &Request) -> Reply {
+        let v = req.json().unwrap_or(json!({}));
+        let targets: Vec<Value> = v
+            .get("targets")
+            .and_then(|x| x.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let (last, dl) = {
+            let mut inner = self.inner.lock().unwrap();
+            inner.last.insert(
+                "__selection".to_string(),
+                json!({"params": {}, "targets": targets, "at": now_ms()}),
+            );
+            (inner.last.clone(), inner.device_last.clone())
+        };
+        self.save_and_push_state(&last, &dl);
+        Reply::Json(200, json!({"ok": true}))
+    }
+
     fn result(&self, req: &Request) -> Reply {
         let v = req.json().unwrap_or(json!({}));
         let cid = str_field(&v, "command_id");
@@ -376,6 +437,7 @@ impl Hub {
             self.save_and_push_state(&last, &dl);
         }
         if let Some(rec) = rec_ev {
+            append_oplog(&rec);
             self.broadcast(&json!({"type": "command", "record": rec}));
         }
         Reply::Json(200, json!({"ok": true}))
@@ -500,6 +562,7 @@ impl Hub {
 
         self.cv.notify_all();
         if !quiet {
+            append_oplog(&rec);
             self.broadcast(&json!({"type": "command", "record": rec}));
             if let Some((l, d)) = &state_snap {
                 self.save_and_push_state(l, d);

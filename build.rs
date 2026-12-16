@@ -1,13 +1,13 @@
 //! 把 `src/commands/`（内置命令库）整个嵌进 exe。
 //!
-//! 扫描 `src/commands/<action>/command.json` 及其下所有资源文件（脚本等），
+//! 扫描 `src/commands/<action>/command.json` 及其下所有资源文件（脚本、音频等，支持二进制），
 //! 生成 `$OUT_DIR/builtin_commands.rs`，由 `src/tools.rs` include 进来。
 //! 这样部署时只拷一个 exe 就够了，终端不需要带 commands 目录。
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn collect_files(dir: &Path, base: &Path, out: &mut Vec<(String, String)>) {
+fn collect_files(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     let mut entries: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).collect();
     entries.sort();
@@ -22,8 +22,7 @@ fn collect_files(dir: &Path, base: &Path, out: &mut Vec<(String, String)>) {
             if rel == "command.json" || rel == "README.md" {
                 continue;
             }
-            let content = fs::read_to_string(&p).unwrap_or_default();
-            out.push((rel, content));
+            out.push((rel, p));
         }
     }
 }
@@ -51,14 +50,18 @@ fn main() {
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default();
             let manifest = fs::read_to_string(&manifest_path).unwrap_or_default();
-            let mut files: Vec<(String, String)> = Vec::new();
+            let mut files: Vec<(String, PathBuf)> = Vec::new();
             collect_files(&d, &d, &mut files);
-            for (rel, _) in &files {
-                println!("cargo:rerun-if-changed={}", d.join(rel).display());
+            for (rel, p) in &files {
+                println!("cargo:rerun-if-changed={}", p.display());
+                println!("cargo:rerun-if-changed={}", rel);
             }
             let files_rs: Vec<String> = files
                 .iter()
-                .map(|(rel, content)| format!("({:?}, {:?})", rel, content))
+                .map(|(rel, p)| {
+                    let abs = p.to_string_lossy().replace('\\', "/");
+                    format!("({:?}, include_bytes!({:?}))", rel, abs)
+                })
                 .collect();
             items.push(format!(
                 "    Builtin {{ action: {:?}, manifest: {:?}, files: &[{}] }},",
@@ -70,7 +73,7 @@ fn main() {
     }
 
     let src = format!(
-        "#[derive(Debug)]\npub struct Builtin {{ pub action: &'static str, pub manifest: &'static str, pub files: &'static [(&'static str, &'static str)] }}\npub static BUILTINS: &[Builtin] = &[\n{}\n];\n",
+        "#[derive(Debug)]\npub struct Builtin {{ pub action: &'static str, pub manifest: &'static str, pub files: &'static [(&'static str, &'static [u8])] }}\npub static BUILTINS: &[Builtin] = &[\n{}\n];\n",
         items.join("\n")
     );
     let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR 没设置");
