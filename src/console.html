@@ -214,6 +214,7 @@ output#volv{
   var uiLast = {};       // hub 记住的「上次参数」action -> {params, targets, at}
   var devLast = {};      // 每台设备上次成功的参数 "id::action" -> params
   var screens = {};      // device_id -> [屏幕信息]（来自 display.screens）
+  var screenErrs = {};   // device_id -> 读屏失败原因
   var screenOff = new Set();  // 被用户取消勾选的屏幕 key（默认选可控屏）
   var lastDevSig = '';
   var screensLoading = false;
@@ -340,10 +341,13 @@ output#volv{
     try{
       var res = await invokeQuiet('display.screens', {}, able, 6000);
       var next = {};
+      var errs = {};
       res.forEach(function(x){
         if(x.ok && x.result && Array.isArray(x.result.screens)) next[x.device_id] = x.result.screens;
+        else if(!x.ok) errs[x.device_id] = (x.msg || 'error');
       });
       screens = next;
+      screenErrs = errs;
     } finally {
       screensLoading = false;
     }
@@ -369,6 +373,11 @@ output#volv{
           (ctl ? '' : ' title="这块屏不受控（DDC/CI 未响应或平台不支持）"') + '>' +
           (ctl ? '' : '⊘ ') + esc(label) + ' <span class="sval">' + esc(val) + '</span></span>';
       });
+    });
+    // 有设备读屏失败 → 明确显示原因（而不是一直“读取中”）
+    devices.forEach(function(d){
+      if(!sel.has(d.id) || screens[d.id] || !screenErrs[d.id]) return;
+      html += '<span class="schip off" title="' + esc(screenErrs[d.id]) + '">⊘ ' + esc(d.name) + ' 屏幕读取失败</span>';
     });
     if(!html){
       var has = devices.some(function(d){ return sel.has(d.id) && hasTool(d, 'display.brightness'); });
