@@ -73,12 +73,14 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
 /* ---------- 布局：终端固定顶部 + 命令区垂直滚动 ---------- */
 .termbar{
   flex:none; background:var(--bg);
-  border-bottom:1px solid var(--line);
-  padding:12px 16px 8px;
+  padding:12px 16px 0;
   padding-left:calc(16px + env(safe-area-inset-left));
   padding-right:calc(16px + env(safe-area-inset-right));
 }
-.terminner{max-width:1100px; margin:0 auto}
+.terminner{
+  max-width:1100px; margin:0 auto; padding-bottom:10px;
+  border-bottom:1px solid #141414;   /* 比 head 的分割线更淡（head 是 #212121） */
+}
 .terminner .ph{margin-bottom:8px}
 .cmds{
   flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch;
@@ -90,7 +92,7 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
 }
 .cmds::-webkit-scrollbar{width:6px}
 .cmds::-webkit-scrollbar-thumb{background:#333; border-radius:3px}
-.cols{display:grid; grid-template-columns:1fr 1fr; gap:16px; align-items:start; max-width:1100px; margin:0 auto}
+.cols{max-width:1100px; margin:0 auto}
 .panel{
   background:var(--panel); border:1px solid var(--line); border-radius:var(--radius);
   padding:14px;
@@ -111,12 +113,27 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
 .terminals::-webkit-scrollbar{height:6px}
 .terminals::-webkit-scrollbar-thumb{background:#3a3a3a; border-radius:3px}
 .terminals::-webkit-scrollbar-track{background:transparent}
-/* 展开：一行一个终端 */
-.terminals.grid1{
-  display:grid; grid-template-columns:1fr;
-  overflow:visible; overflow-y:auto; max-height:42vh; padding-bottom:0;
+/* 展开：一行三个终端 + 操作日志 */
+.terminals.grid3{
+  display:grid; grid-template-columns:repeat(3, minmax(0,1fr));
+  overflow:visible; padding-bottom:0;
 }
-.terminals.grid1 .term{width:100%; min-width:0}
+.terminals.grid3 .term{width:100%; min-width:0}
+.termbody{flex:none}
+.termbody.open{
+  max-height:46vh; overflow-y:auto; -webkit-overflow-scrolling:touch;
+  padding-right:2px; scrollbar-width:thin; scrollbar-color:#333 transparent;
+}
+.termbody.open::-webkit-scrollbar{width:6px}
+.termbody.open::-webkit-scrollbar-thumb{background:#333; border-radius:3px}
+.term-expand{margin-top:12px; padding-top:10px; border-top:1px solid #141414}
+.term-expand.hidden{display:none}
+.oplog{display:flex; flex-direction:column; gap:6px}
+.oplog .lg{padding:8px 10px; border-radius:8px; background:var(--panel2); font-size:12px; line-height:1.5}
+.oplog .lg .lgh{display:flex; align-items:baseline; gap:8px}
+.oplog .lg .lgn{color:#fff; font-weight:600}
+.oplog .lg .lgt{color:var(--dim); font-variant-numeric:tabular-nums; font-size:11px}
+.oplog .lg .lgc{color:#c9c9c9; word-break:break-all; margin-top:2px}
 /* 底部居中折叠符号（只有出现横向滚动条时才显示） */
 .term-more{
   display:flex; align-items:center; justify-content:center;
@@ -236,10 +253,10 @@ output#volv{
     padding-left:calc(12px + env(safe-area-inset-left));
     padding-right:calc(12px + env(safe-area-inset-right));
     padding-bottom:calc(12px + env(safe-area-inset-bottom));}
-  .termbar{padding:10px 12px 6px;
+  .termbar{padding:10px 12px 0;
     padding-left:calc(12px + env(safe-area-inset-left));
     padding-right:calc(12px + env(safe-area-inset-right));}
-  .cols{grid-template-columns:1fr}
+  .cols{max-width:none}
   .top{padding:8px 14px; gap:10px;
     padding-top:calc(8px + env(safe-area-inset-top));
     padding-left:calc(14px + env(safe-area-inset-left));
@@ -271,19 +288,25 @@ output#volv{
   <section class="module" id="mod-console">
 
     <div class="termbar">
-    <div class="terminner">
-      <div class="ph">
-        <span>终端</span>
-        <span class="phbtns">
-          <button id="selall" class="btn mini hidden">全选</button>
-          <button id="selnone" class="btn mini hidden">清空</button>
-        </span>
+      <div class="terminner">
+        <div class="ph">
+          <span>终端</span>
+          <span class="phbtns">
+            <button id="selall" class="btn mini hidden">全选</button>
+            <button id="selnone" class="btn mini hidden">清空</button>
+          </span>
+        </div>
+        <div class="termbody" id="termbody">
+          <div id="devlist" class="terminals"><div class="skel skel-term"></div><div class="skel skel-term"></div><div class="skel skel-term"></div></div>
+          <div id="termexpand" class="term-expand hidden">
+            <div class="ph"><span>操作日志</span><span class="hint" id="loghint"></span></div>
+            <div id="oplog" class="oplog"></div>
+          </div>
+        </div>
+        <button id="termtoggle" class="term-more" aria-label="展开或折叠终端" title="展开/折叠">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
       </div>
-      <div id="devlist" class="terminals"><div class="skel skel-term"></div><div class="skel skel-term"></div><div class="skel skel-term"></div></div>
-      <button id="termtoggle" class="term-more hidden" aria-label="展开或折叠终端" title="展开/折叠">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
-      </button>
-    </div>
     </div>
 
     <div class="cmds" id="cmds">
@@ -318,13 +341,6 @@ output#volv{
         <input id="saytext" type="text" placeholder="输入要播放的内容…" maxlength="500">
         <button id="saygo" class="btn primary">▶ 播放</button>
       </div>
-    </div>
-    </section>
-
-    <section class="ops">
-    <div class="panel">
-      <div class="ph"><span>最近操作</span><span class="hint" id="histhint"></span></div>
-      <div id="hist" class="hist"><div class="skel skel-line" style="width:70%"></div><div class="skel skel-line" style="width:55%"></div></div>
     </div>
     </section>
     </div>
@@ -391,12 +407,14 @@ output#volv{
   function updateTermToggle(){
     var box = $('devlist'), btn = $('termtoggle');
     if(!box || !btn) return;
-    box.classList.toggle('grid1', termExpanded);
+    var body = $('termbody'), exp = $('termexpand');
+    box.classList.toggle('grid3', termExpanded);
+    if(body) body.classList.toggle('open', termExpanded);
+    if(exp) exp.classList.toggle('hidden', !termExpanded);
     btn.classList.toggle('up', termExpanded);
-    // 只有单行放不下（出现横向滚动条）才显示折叠符号；展开时始终可见（能折回去）
-    var overflow = box.scrollWidth > box.clientWidth + 1;
-    var show = devices.length > 0 && (termExpanded || overflow);
-    btn.classList.toggle('hidden', !show);
+    // 折叠符号一直存在
+    btn.classList.remove('hidden');
+    if(termExpanded) renderLog();
   }
   function osIcon(os){
     if(os === 'windows') return '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.6 10.2 4.6v7H3zM11.4 4.4 21 3.1v8.5h-9.6zM3 12.6h7.2v6.9L3 18.5zM11.4 12.6H21V21l-9.6-1.3z"/></svg>';
@@ -411,6 +429,7 @@ output#volv{
       updateHints();
       updateTermToggle();
       renderScreens();
+      renderLog();
       return;
     }
     // 整个终端块就是多选框：只显 名称 + 在线点 + 系统 logo
@@ -436,6 +455,7 @@ output#volv{
     updateHints();
     updateTermToggle();
     renderScreens();
+    renderLog();
   }
   function updateHints(){
     var names = devices.filter(function(d){ return sel.has(d.id); }).map(function(d){ return d.name; });
@@ -611,21 +631,57 @@ output#volv{
       '<span class="rparams">' + esc(pv) + '</span></div>' +
       '<div class="rres">' + res + '</div></div>';
   }
-  function renderHistory(){
-    var box = $('hist');
-    if(!history.length){
-      box.innerHTML = '<div class="empty">还没有操作</div>';
-      $('histhint').textContent = '';
+  function fmtParams(p){
+    if(!p) return '';
+    var ks = Object.keys(p);
+    if(!ks.length) return '';
+    return ks.map(function(k){
+      var v = p[k];
+      if(typeof v === 'string' && v.length > 24) v = v.slice(0, 24) + '…';
+      return k + '=' + v;
+    }).join(' ');
+  }
+  // 操作日志：终端模块折叠内容里，只显示当前选中设备的日志
+  // 格式：终端名称 时间 / 内容
+  function renderLog(){
+    var box = $('oplog'), hint = $('loghint');
+    if(!box) return;
+    var entries = [];
+    history.forEach(function(r){
+      (r.results || []).forEach(function(x){
+        if(sel.has(x.device_id)){
+          entries.push({
+            name: x.name || x.device_id,
+            at: r.at,
+            action: r.action,
+            params: r.params,
+            ok: !!x.ok,
+            ms: x.ms || 0,
+            msg: x.msg || ''
+          });
+        }
+      });
+    });
+    if(hint) hint.textContent = entries.length ? (entries.length + ' 条') : '';
+    if(!entries.length){
+      box.innerHTML = '<div class="empty">暂无日志</div>';
       return;
     }
-    $('histhint').textContent = history.length + ' 条';
-    box.innerHTML = history.map(recordHtml).join('');
+    if(entries.length > 60) entries = entries.slice(0, 60);
+    box.innerHTML = entries.map(function(e){
+      var ps = fmtParams(e.params);
+      var content = actionLabel(e.action) + (ps ? ' ' + ps : '') +
+        (e.ok ? (' · 成功' + (e.ms ? ' ' + e.ms + 'ms' : '')) : (' · 失败：' + (e.msg || 'error')));
+      return '<div class="lg"><div class="lgh"><span class="lgn">' + esc(e.name) + '</span>' +
+        '<span class="lgt">' + fmtTime(e.at) + '</span></div>' +
+        '<div class="lgc">' + esc(content) + '</div></div>';
+    }).join('');
   }
   function upsertRecord(r){
     var i = history.findIndex(function(x){ return x.command_id === r.command_id; });
     if(i >= 0) history[i] = r; else history.unshift(r);
     if(history.length > 100) history.length = 100;
-    renderHistory();
+    renderLog();
   }
 
   // ---------- 指令 ----------
@@ -798,8 +854,8 @@ output#volv{
       var rh = await fetch('/api/history');
       var jh = await rh.json();
       if(jh.ok){ history = jh.history || []; }
-      renderHistory();
-    }catch(e){ renderHistory(); }
+      renderLog();
+    }catch(e){ renderLog(); }
     try{
       var rs = await fetch('/api/state');
       var js2 = await rs.json();
