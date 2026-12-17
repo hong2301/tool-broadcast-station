@@ -795,14 +795,14 @@ output#volv, output#brv{
       }
     });
     if(!jobs.length){ toast('请先选择目标设备，并至少勾选一块可控屏幕'); return; }
-    if(btn){ btn.disabled = true; btn.classList.add('loading'); }
+    startLoading(btn);
     try{
       for(var i = 0; i < jobs.length; i++){
         await invoke('display.brightness', jobs[i].params, null, [jobs[i].dev.id]);
       }
       await loadScreens();
     } finally {
-      if(btn){ btn.disabled = false; btn.classList.remove('loading'); }
+      await stopLoading(btn);
     }
   }
 
@@ -890,10 +890,24 @@ output#volv, output#brv{
     var arr = devices.filter(function(d){ return sel.has(d.id) && d.online; }).map(function(d){ return d.id; });
     return arr;
   }
+  // 按钮 loading：最短显示 200ms（快请求不要一闪而过）
+  function startLoading(btn){
+    if(!btn) return;
+    btn.disabled = true;
+    btn.classList.add('loading');
+    btn._loadT0 = Date.now();
+  }
+  async function stopLoading(btn){
+    if(!btn) return;
+    var rem = 200 - (Date.now() - (btn._loadT0 || 0));
+    if(rem > 0) await new Promise(function(r){ setTimeout(r, rem); });
+    btn.disabled = false;
+    btn.classList.remove('loading');
+  }
   async function invoke(action, params, btn, targetIds, waitMs){
     var t = targetIds || targets();
     if(!t.length){ toast('请先在左侧选择目标设备'); return null; }
-    if(btn){ btn.disabled = true; btn.classList.add('loading'); }
+    startLoading(btn);
     try{
       var r = await fetch('/api/actions/invoke', {
         method: 'POST',
@@ -917,7 +931,7 @@ output#volv, output#brv{
     }catch(e){
       toast('请求失败：' + e);
     }finally{
-      if(btn){ btn.disabled = false; btn.classList.remove('loading'); }
+      if(btn){ await stopLoading(btn); }
     }
   }
 
@@ -1076,14 +1090,14 @@ output#volv, output#brv{
     if(!jobs.length){ toast('请先选择终端和至少一块屏幕'); return; }
     // 点“使用”才记入最近使用（排最前）
     pushRecent(lampColor);
-    btn.disabled = true; btn.classList.add('loading');
+    startLoading(btn);
     (async function(){
       try{
         for(var i = 0; i < jobs.length; i++){
           await invoke('display.lamp', {op: 'on', screen: jobs[i].screen, color: lampColor}, null, [jobs[i].dev.id]);
         }
       } finally {
-        btn.disabled = false; btn.classList.remove('loading');
+        await stopLoading(btn);
       }
     })();
   });
@@ -1371,11 +1385,13 @@ output#volv, output#brv{
       b.addEventListener('click', function(){
         if(b.disabled) return;
         var did = b.getAttribute('data-dev');
-        b.disabled = true; b.classList.add('loading');
+        startLoading(b);
         invoke('device.lock', {op: b.getAttribute('data-op'), target: b.getAttribute('data-target')}, null, [did], 15000).then(function(j){
-          delete lockStatus[did];
-          setTimeout(function(){ loadLockStatus([did], true); }, (j && j.pending > 0) ? 3000 : 400);
-        }, function(){ b.disabled = false; b.classList.remove('loading'); });
+          stopLoading(b).then(function(){
+            delete lockStatus[did];
+            setTimeout(function(){ loadLockStatus([did], true); }, (j && j.pending > 0) ? 3000 : 400);
+          });
+        }, function(){ stopLoading(b); });
       });
     });
   }
@@ -1399,7 +1415,7 @@ output#volv, output#brv{
   function lockBuiltinAction(op, btn){
     var ids = devices.filter(function(d){ return sel.has(d.id) && hasTool(d, 'device.lock'); }).map(function(d){ return d.id; });
     if(!ids.length){ toast('请先选择支持设备锁的终端'); return; }
-    btn.disabled = true; btn.classList.add('loading');
+    startLoading(btn);
     (async function(){
       try{
         for(var i = 0; i < ids.length; i++){
@@ -1410,7 +1426,7 @@ output#volv, output#brv{
           })(ids[i], j && j.pending > 0);
         }
       } finally {
-        btn.disabled = false; btn.classList.remove('loading');
+        await stopLoading(btn);
       }
     })();
   }
@@ -1598,7 +1614,7 @@ output#volv, output#brv{
     // 等同页面刷新：重新请求页面本体（走骨架屏→完整加载流程）
     var b = this;
     b.classList.add('spin');
-    setTimeout(function(){ location.reload(); }, 60);
+    setTimeout(function(){ location.reload(); }, 200);   // 最短展示 200ms
   });
   async function loadStatus(){
     try{
