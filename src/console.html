@@ -890,7 +890,8 @@ output#volv, output#brv{
     var arr = devices.filter(function(d){ return sel.has(d.id) && d.online; }).map(function(d){ return d.id; });
     return arr;
   }
-  // 按钮 loading：最短显示 200ms（快请求不要一闪而过）
+  // 按钮 loading：最短显示 400ms（快请求不要一闪而过）
+  var MIN_LOADING_MS = 400;
   function startLoading(btn){
     if(!btn) return;
     btn.disabled = true;
@@ -899,7 +900,7 @@ output#volv, output#brv{
   }
   async function stopLoading(btn){
     if(!btn) return;
-    var rem = 200 - (Date.now() - (btn._loadT0 || 0));
+    var rem = MIN_LOADING_MS - (Date.now() - (btn._loadT0 || 0));
     if(rem > 0) await new Promise(function(r){ setTimeout(r, rem); });
     btn.disabled = false;
     btn.classList.remove('loading');
@@ -964,6 +965,7 @@ output#volv, output#brv{
   // 预设音频按钮：从数据读取（audio.presets 列 audio.play/presets 目录），不写死名字/顺序
   var audioPresets = null;
   var audioPresetsLoading = false;
+  var audioPresetsKey = null;
   async function loadAudioPresets(){
     var able = devices.filter(function(d){ return d.online && hasTool(d, 'audio.presets'); }).map(function(d){ return d.id; });
     if(!able.length){
@@ -985,6 +987,10 @@ output#volv, output#brv{
     var box = $('presets');
     if(!box) return;
     var list = audioPresets || [];
+    var key = JSON.stringify(list);
+    // 数据没变就不重建按钮 DOM：否则 SSE 设备更新期间会把正在转圈的按钮替换掉
+    if(key === audioPresetsKey) return;
+    audioPresetsKey = key;
     if(!list.length){ box.innerHTML = ''; return; }
     box.innerHTML = list.map(function(p){
       return '<button class="btn mini preset" data-preset="' + esc(p.index) + '">' + esc(p.name || p.file || ('#' + p.index)) + '</button>';
@@ -1353,6 +1359,8 @@ output#volv, output#brv{
   function renderLockList(){
     var box = $('locklist');
     if(!box) return;
+    // 有行内按钮正在 loading 时不重建 DOM（避免把转圈打断）
+    if(box.querySelector('.lkbtn.loading')) return;
     var any = devices.some(function(d){ return sel.has(d.id) && hasTool(d, 'device.lock'); });
     if(!any){ box.innerHTML = ''; return; }
     var html = '';
@@ -1614,7 +1622,7 @@ output#volv, output#brv{
     // 等同页面刷新：重新请求页面本体（走骨架屏→完整加载流程）
     var b = this;
     b.classList.add('spin');
-    setTimeout(function(){ location.reload(); }, 200);   // 最短展示 200ms
+    setTimeout(function(){ location.reload(); }, MIN_LOADING_MS);   // 最短展示 400ms
   });
   async function loadStatus(){
     try{
