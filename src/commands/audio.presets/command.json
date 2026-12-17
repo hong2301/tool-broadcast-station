@@ -1,0 +1,13 @@
+{
+  "desc": "列出播放声音的预设音频（读 audio.play/presets 目录，按文件名排序；name = 去掉开头序号前缀和扩展名的名字）",
+  "params": {},
+  "timeout_ms": 15000,
+  "exec": {
+    "windows": [
+      "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+      "-File", "{CMD_DIR}/windows/list_presets.ps1"
+    ],
+    "macos": ["sh", "{CMD_DIR}/macos/list.sh"],
+    "linux": ["sh", "{CMD_DIR}/linux/list.sh"]
+  }
+}

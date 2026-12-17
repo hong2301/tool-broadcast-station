@@ -133,6 +133,27 @@ pub fn describe(tools: &HashMap<String, Tool>) -> Vec<Value> {
 ///
 /// 合并规则：内置命令覆盖同名条目（内置归广播站维护，想改就复制成新 action 名）；
 /// 本机自己加的其它 action 保留不动；内容没变不重写文件。
+fn prune_dir(dir: &std::path::Path, base: &std::path::Path, keep: &std::collections::HashSet<String>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            prune_dir(&p, base, keep);
+            if std::fs::read_dir(&p).map(|mut it| it.next().is_none()).unwrap_or(false) {
+                let _ = std::fs::remove_dir(&p);
+            }
+        } else {
+            let rel = p
+                .strip_prefix(base)
+                .map(|r| r.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+            if !keep.contains(&rel) {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+    }
+}
+
 pub fn sync_builtin() -> std::io::Result<()> {
     let p = crate::config::tools_path();
     let mut map: Map<String, Value> = match std::fs::read_to_string(&p) {
@@ -159,6 +180,11 @@ pub fn sync_builtin() -> std::io::Result<()> {
                 std::fs::write(&fp, content)?;
             }
         }
+        // 内置命令目录归广播站管理：清掉旧版本遗留（或不在当前内嵌清单里）的文件
+        // 例：audio.play/presets 从 1..4.wav 改为 01_xxx~.wav 命名后，旧的文件不会被保留
+        let keep: std::collections::HashSet<String> =
+            b.files.iter().map(|(rel, _)| rel.to_string()).collect();
+        prune_dir(&dir, &dir, &keep);
         if let Ok(v) = serde_json::from_str::<Value>(b.manifest) {
             let prev = map.get(b.action).cloned();
             if prev.as_ref() != Some(&v) {

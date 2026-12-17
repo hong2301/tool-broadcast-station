@@ -443,12 +443,7 @@ output#volv, output#brv{
         <input id="saytext" type="text" placeholder="输入要播放的内容…" maxlength="500">
         <button id="saygo" class="btn primary">▶ 播放</button>
       </div>
-      <div class="row presets ctrl" id="presets">
-        <button class="btn mini preset" data-preset="1">salingo~</button>
-        <button class="btn mini preset" data-preset="2">dobadoo~</button>
-        <button class="btn mini preset" data-preset="3">salingo!</button>
-        <button class="btn mini preset" data-preset="4">dobadoo!</button>
-      </div>
+      <div class="row presets ctrl" id="presets"></div>
     </div>
 
     <div class="panel" data-cmd="brightness">
@@ -613,6 +608,7 @@ output#volv, output#brv{
       renderLampScreens();
       syncLockUI();
       renderLog();
+      loadAudioPresets();
       return;
     }
     // 整个终端块就是多选框：只显 名称 + 在线点 + 系统 logo
@@ -645,6 +641,7 @@ output#volv, output#brv{
     syncLockUI();
     renderLog();
     saveSelection();
+    loadAudioPresets();
     termRects = captureTerms();
   }
   function selKey(){
@@ -950,12 +947,40 @@ output#volv, output#brv{
   $('saytext').addEventListener('keydown', function(e){
     if(e.key === 'Enter'){ $('saygo').click(); }
   });
-  // 预设音频按钮：audio.play {preset:N}
-  Array.prototype.forEach.call(document.querySelectorAll('#presets .preset'), function(b){
-    b.addEventListener('click', function(){
-      invoke('audio.play', {preset: parseInt(b.getAttribute('data-preset'), 10)}, b);
+  // 预设音频按钮：从数据读取（audio.presets 列 audio.play/presets 目录），不写死名字/顺序
+  var audioPresets = null;
+  var audioPresetsLoading = false;
+  async function loadAudioPresets(){
+    var able = devices.filter(function(d){ return d.online && hasTool(d, 'audio.presets'); }).map(function(d){ return d.id; });
+    if(!able.length){
+      if(audioPresets !== null){ audioPresets = null; renderPresets(); }
+      return;
+    }
+    if(audioPresets){ renderPresets(); return; }
+    if(audioPresetsLoading) return;
+    audioPresetsLoading = true;
+    try{
+      var res = await invokeQuiet('audio.presets', {}, able, 6000);
+      var got = null;
+      res.forEach(function(x){ if(!got && x.ok && x.result && Array.isArray(x.result.presets)) got = x.result.presets; });
+      audioPresets = got || [];
+    } finally { audioPresetsLoading = false; }
+    renderPresets();
+  }
+  function renderPresets(){
+    var box = $('presets');
+    if(!box) return;
+    var list = audioPresets || [];
+    if(!list.length){ box.innerHTML = ''; return; }
+    box.innerHTML = list.map(function(p){
+      return '<button class="btn mini preset" data-preset="' + esc(p.index) + '">' + esc(p.name || p.file || ('#' + p.index)) + '</button>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('.preset'), function(b){
+      b.addEventListener('click', function(){
+        invoke('audio.play', {preset: parseInt(b.getAttribute('data-preset'), 10)}, b);
+      });
     });
-  });
+  }
 
   // ---------- 屏幕当灯：标准色块 + 调色盘弹窗（含 RGB 输入） ----------
   var LAMP_NAMED = {white:'#ffffff', warm:'#fff5e1', red:'#ff0000', yellow:'#ffff00', green:'#00ff00', blue:'#0000ff', black:'#000000'};

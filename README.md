@@ -254,7 +254,7 @@ src/commands/audio.volume/
 - **参数统一**（`params` 声明一次、站内校验）· **输出统一** `{code,msg,result}`
   （0 成功 / >0 命令自己的 / <0 站错误码 -1..-6，`result` 可为 null）· **跨平台优先**
   （能三端通用就写数组，必须分端写按平台对象 + `<平台>/` 子目录；做不了的平台省略 → `-4`）
-- 当前内置：`audio.volume`（音量）、`audio.speak`（朗读）、`audio.play`（预设音频）、
+- 当前内置：`audio.volume`（音量）、`audio.speak`（朗读）、`audio.play`（预设音频）、`audio.presets`（列预设音频：读 audio.play/presets 目录）、
   `display.brightness`（亮度 0-100，可按屏幕：`screen` = `all`/序号/设备名/友好名）、
   `display.screens`（列屏）、`display.lamp`（屏幕当灯，调外部已部署的 screen-lamp 工具）、
   `device.lock`（设备锁，调外部已部署的 windowLock / macLock）
