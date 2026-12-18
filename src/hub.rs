@@ -87,6 +87,11 @@ fn oplog_path() -> std::path::PathBuf {
     crate::config::config_dir().join("logs").join("oplog.jsonl")
 }
 
+/// 黑板（记事本）文本持久化
+fn blackboard_path() -> std::path::PathBuf {
+    crate::config::config_dir().join("blackboard.txt")
+}
+
 fn load_oplog() -> (HashMap<String, Value>, VecDeque<String>) {
     let mut recs: HashMap<String, Value> = HashMap::new();
     if let Ok(s) = std::fs::read_to_string(oplog_path()) {
@@ -215,6 +220,9 @@ impl Hub {
             ("POST", "/api/agent/result") => self.result(req),
             ("POST", "/api/actions/invoke") => self.invoke(req),
             ("POST", "/api/selection") => self.set_selection(req),
+            ("GET", "/api/blackboard") => self.get_blackboard(),
+            ("POST", "/api/blackboard") => self.set_blackboard(req),
+            ("POST", "/api/blackboard/append") => self.append_blackboard(req),
             _ => Reply::Json(404, json!({"ok": false, "error": "not_found"})),
         }
     }
@@ -366,6 +374,68 @@ impl Hub {
         };
         self.save_and_push_state(&last, &dl);
         Reply::Json(200, json!({"ok": true}))
+    }
+
+    /// 黑板：读当前文本
+    fn get_blackboard(&self) -> Reply {
+        let text = std::fs::read_to_string(blackboard_path()).unwrap_or_default();
+        Reply::Json(200, json!({"ok": true, "text": text}))
+    }
+
+    /// 黑板：写入文本（落盘 + SSE 广播给其他控制台）
+    fn set_blackboard(&self, req: &Request) -> Reply {
+        let v = req.json().unwrap_or(json!({}));
+        let text = v.get("text").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let p = blackboard_path();
+        let err = {
+            let _g = self.inner.lock().unwrap();
+            if let Some(d) = p.parent() {
+                let _ = std::fs::create_dir_all(d);
+            }
+            std::fs::write(&p, &text).err().map(|e| e.to_string())
+        };
+        if let Some(e) = err {
+            return Reply::Json(500, json!({"ok": false, "error": e}));
+        }
+        self.broadcast(&json!({"type": "blackboard", "op": "replace", "text": text}));
+        Reply::Json(200, json!({"ok": true, "text": text}))
+    }
+
+    /// 黑板：追加文本到末尾（自动补一个换行分隔；落盘 + SSE 广播）
+    fn append_blackboard(&self, req: &Request) -> Reply {
+        let v = req.json().unwrap_or(json!({}));
+        let raw = v.get("text").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let p = blackboard_path();
+        let res: Result<(String, String), String> = {
+            let _g = self.inner.lock().unwrap();
+            if let Some(d) = p.parent() {
+                let _ = std::fs::create_dir_all(d);
+            }
+            let cur = std::fs::read_to_string(&p).unwrap_or_default();
+            let sep = if !raw.is_empty()
+                && !cur.is_empty()
+                && !cur.ends_with('\n')
+                && !raw.starts_with('\n')
+            {
+                "\n"
+            } else {
+                ""
+            };
+            let added = format!("{}{}", sep, raw);
+            let new_text = format!("{}{}", cur, added);
+            std::fs::write(&p, &new_text)
+                .map(|_| (new_text, added))
+                .map_err(|e| e.to_string())
+        };
+        match res {
+            Ok((new_text, added)) => {
+                if !added.is_empty() {
+                    self.broadcast(&json!({"type": "blackboard", "op": "append", "added": added, "text": new_text}));
+                }
+                Reply::Json(200, json!({"ok": true, "text": new_text}))
+            }
+            Err(e) => Reply::Json(500, json!({"ok": false, "error": e})),
+        }
     }
 
     fn result(&self, req: &Request) -> Reply {

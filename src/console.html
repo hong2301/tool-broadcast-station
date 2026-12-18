@@ -54,8 +54,9 @@ button,input{font:inherit}
 .tabs::-webkit-scrollbar{display:none}
 .tab{
   appearance:none; -webkit-appearance:none; background:none; border:0; color:var(--dim);
-  padding:3px 12px 5px; cursor:pointer; white-space:nowrap; line-height:1.25;
+  padding:3px 0 5px; cursor:pointer; white-space:nowrap; line-height:1.25;
   font-size:16px; font-weight:400; position:relative; transition:color .15s;
+  width:70px; flex:none; text-align:center;
 }
 .tab:hover{color:var(--txt)}
 .tab.on{color:#e2e2e2}
@@ -363,6 +364,21 @@ output#volv, output#brv{
 .chip.pend{color:var(--warn)}
 .chip small{color:var(--dim)}
 
+/* ---------- 黑板（记事本） ---------- */
+.bbwrap{flex:1; min-height:0; display:flex; padding:16px; position:relative;
+  padding-left:calc(16px + env(safe-area-inset-left));
+  padding-right:calc(16px + env(safe-area-inset-right));
+  padding-bottom:calc(16px + env(safe-area-inset-bottom));}
+.bbloading{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; background:rgba(0,0,0,.1)}
+.bbloading.hidden{display:none}
+.bbs{width:22px; height:22px; border-radius:50%; border:2px solid #222; border-top-color:#8a8a8a; animation:bbspin .8s linear infinite}
+@keyframes bbspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){ .bbs{animation:none} }
+.bbtext{flex:1; width:100%; max-width:1100px; margin:0 auto; min-height:0; resize:none;
+  background:var(--bg); border:0; border-radius:0; color:var(--txt); padding:0;
+  font-family:inherit; font-size:15px; line-height:1.65; outline:none;
+  overflow-y:auto; -webkit-overflow-scrolling:touch; scrollbar-width:thin; scrollbar-color:#333 transparent;}
+
 /* ---------- toast ---------- */
 #toast{
   position:fixed; left:50%; bottom:24px; transform:translateX(-50%) translateY(20px);
@@ -388,9 +404,15 @@ output#volv, output#brv{
     padding-top:calc(5px + env(safe-area-inset-top));
     padding-left:calc(14px + env(safe-area-inset-left));
     padding-right:calc(14px + env(safe-area-inset-right));}
-  .tab{padding:3px 11px 5px}
+  .tab{padding:3px 0 5px; width:66px}
   /* iOS 聚焦输入框时 font-size < 16px 会自动放大页面 → 手机端输入框强制 16px */
   input[type=text]{font-size:16px}
+  /* 手机端黑板 */
+  .bbwrap{padding:12px;
+    padding-left:calc(12px + env(safe-area-inset-left));
+    padding-right:calc(12px + env(safe-area-inset-right));
+    padding-bottom:calc(12px + env(safe-area-inset-bottom));}
+  .bbtext{font-size:16px}
   .terminals{gap:8px}
   .term{padding:10px 12px}
   .ph{flex-wrap:wrap}
@@ -503,7 +525,12 @@ output#volv, output#brv{
   </section>
 
   <section class="module hidden" id="mod-progress"></section>
-  <section class="module hidden" id="mod-blackboard"></section>
+  <section class="module hidden" id="mod-blackboard">
+    <div class="bbwrap">
+      <textarea id="bbtext" class="bbtext" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
+      <div id="bbloading" class="bbloading"><span class="bbs"></span></div>
+    </div>
+  </section>
 </main>
 
 <div class="modal hidden" id="palmodal">
@@ -1566,6 +1593,8 @@ output#volv, output#brv{
 
   // ---------- 模块切换（head 不变，只切 body） ----------
   var MODS = { console: 'mod-console', progress: 'mod-progress', blackboard: 'mod-blackboard' };
+  var MOD_ORDER = ['console', 'progress', 'blackboard'];
+  var curMod = 'console';
   function moveTabInd(){
     var nav = $('tabs'), ind = $('tabind');
     if(!nav || !ind) return;
@@ -1578,6 +1607,7 @@ output#volv, output#brv{
   function showModule(id, dir){
     if(!MODS[id]) id = 'console';
     curMod = id;
+    try{ localStorage.setItem('bs.mod', id); }catch(e){}
     Object.keys(MODS).forEach(function(k){
       var el = $(MODS[k]);
       if(!el) return;
@@ -1603,11 +1633,11 @@ output#volv, output#brv{
       showModule(id, d >= 0 ? 1 : -1);
     });
   });
-  showModule('console');
+  var startMod = 'console';
+  try{ var sm = localStorage.getItem('bs.mod'); if(sm && MODS[sm]) startMod = sm; }catch(e){}
+  showModule(startMod);
 
   // ---------- 左右滑动切换模块（触屏 + 触控板横向滚动） ----------
-  var MOD_ORDER = ['console', 'progress', 'blackboard'];
-  var curMod = 'console';
   function stepModule(dir){
     var i = MOD_ORDER.indexOf(curMod);
     if(i < 0) i = 0;
@@ -1681,6 +1711,85 @@ output#volv, output#brv{
     syncTermScale();
   })();
 
+  // ---------- 黑板（记事本，hub 持久化 + SSE 同步） ----------
+  var bbEl = document.getElementById('bbtext');
+  var bbLoadingEl = document.getElementById('bbloading');
+  var bbTimer = null, bbLastSent = null, bbDirty = false, bbInFlight = false, bbLoaded = false;
+  function bbSetLoading(on){
+    if(!bbLoadingEl) return;
+    bbLoadingEl.classList.toggle('hidden', !on);
+    bbLoadingEl.style.display = on ? '' : 'none';
+  }
+  function bbSaveNow(){
+    if(!bbEl || !bbLoaded || !bbDirty) return;
+    if(bbTimer){ clearTimeout(bbTimer); bbTimer = null; }
+    var text = bbEl.value;
+    if(text === bbLastSent){ bbDirty = false; return; }
+    bbLastSent = text;
+    fetch('/api/blackboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text }), keepalive: true })
+      .then(function(r){ return r.json(); })
+      .then(function(j){ if(j && j.ok && bbEl.value === text) bbDirty = false; })
+      .catch(function(){ bbLastSent = null; });
+  }
+  function bbAppendLocal(cur, added){
+    if(!added) return cur;
+    if(cur && !/\n$/.test(cur) && added.charAt(0) !== '\n') return cur + '\n' + added;
+    return cur + added;
+  }
+  function applyBlackboard(text, op, added){
+    if(!bbEl || typeof text !== 'string') return;
+    bbSetLoading(false);
+    if(bbEl.value === text){ bbLastSent = text; bbDirty = false; return; }
+    if(document.activeElement !== bbEl){
+      bbEl.value = text; bbLastSent = text; bbDirty = false;
+      return;
+    }
+    if(op === 'append' && typeof added === 'string' && added){
+      // 正在输入时收到外部追加：把追加段拼到本地末尾，不打断光标
+      var start = bbEl.selectionStart, end = bbEl.selectionEnd;
+      var atEnd = (start === bbEl.value.length && end === bbEl.value.length);
+      var merged = bbAppendLocal(bbEl.value, added);
+      if(merged !== bbEl.value){
+        bbEl.value = merged;
+        bbDirty = true;
+        if(atEnd){ bbEl.selectionStart = bbEl.selectionEnd = merged.length; }
+        else { try { bbEl.setSelectionRange(start, end); } catch(e){} }
+        if(bbTimer) clearTimeout(bbTimer);
+        bbTimer = setTimeout(bbSaveNow, 450);
+      }
+      return;
+    }
+    if(!bbDirty){ bbEl.value = text; bbLastSent = text; }
+  }
+  if(bbEl){
+    bbEl.addEventListener('input', function(){
+      bbDirty = true;
+      if(bbTimer) clearTimeout(bbTimer);
+      bbTimer = setTimeout(bbSaveNow, 320);
+    });
+    bbEl.addEventListener('blur', bbSaveNow);
+    window.addEventListener('pagehide', bbSaveNow);
+  }
+  document.addEventListener('visibilitychange', function(){
+    if(document.hidden){ bbSaveNow(); }
+    else if(bbLoaded){ loadBlackboard(true); }
+  });
+  function loadBlackboard(silent){
+    if(bbInFlight) return;
+    bbInFlight = true;
+    if(!silent) bbSetLoading(true);
+    fetch('/api/blackboard').then(function(r){ return r.json(); }).then(function(j){
+      if(j && j.ok){
+        bbLoaded = true;
+        applyBlackboard(j.text || '', 'replace', '');
+        if(bbDirty){ if(bbTimer) clearTimeout(bbTimer); bbTimer = setTimeout(bbSaveNow, 320); }
+      }
+    }).catch(function(){}).then(function(){
+      bbInFlight = false;
+      if(!silent) bbSetLoading(false);
+    });
+  }
+
   // ---------- 初始加载 ----------
   async function refreshAll(){
     try{
@@ -1739,16 +1848,22 @@ output#volv, output#brv{
     document.body.classList.remove('loading');
     loadScreens();
     loadStatus();
+    loadBlackboard();
     setInterval(loadStatus, 5000);
   }
 
   var es = new EventSource('/api/events');
+  es.onopen = function(){
+    // SSE 连接（重）建立后补读一次黑板，避免刷新/断线期间漏掉刚写入的内容
+    setTimeout(function(){ loadBlackboard(true); }, 200);
+  };
   es.onmessage = function(ev){
     try{
       var m = JSON.parse(ev.data);
       if(m.type === 'devices'){ applyDevices(m.devices || []); loadStatus(); }
       else if(m.type === 'command'){ upsertRecord(m.record); }
       else if(m.type === 'state'){ applyState(m.last || {}, m.device_last || {}, false); }
+      else if(m.type === 'blackboard'){ applyBlackboard(m.text || '', m.op || 'replace', m.added || ''); }
     }catch(e){}
   };
   es.onerror = function(){ /* EventSource 自动重连 */ };
