@@ -8,13 +8,14 @@
 #[cfg(target_os = "windows")]
 pub fn install(exe: &str) -> Option<String> {
     // 1) 首选：计划任务（最高权限）—— 需要当前进程是管理员
+    let tr = format!("\"{}\"", exe);
     let out = std::process::Command::new("schtasks")
         .args([
             "/Create",
             "/TN",
             "broadcast_station",
             "/TR",
-            exe,
+            &tr,
             "/SC",
             "ONLOGON",
             "/RL",
