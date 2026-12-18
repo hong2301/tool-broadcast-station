@@ -6,8 +6,41 @@
 //! - macOS：~/Library/LaunchAgents/com.broadcast_station.plist + launchctl
 
 #[cfg(target_os = "windows")]
+fn delete_run_key() -> bool {
+    std::process::Command::new("reg")
+        .args([
+            "delete",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            "broadcast_station",
+            "/f",
+        ])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "windows")]
 pub fn install(exe: &str) -> Option<String> {
-    // 1) 首选：计划任务（最高权限）—— 需要当前进程是管理员
+    // 1) 首选：计划任务（最高权限）—— 用 ScheduledTasks cmdlet 设 Action（路径带空格不会被拆）；需要当前进程是管理员
+    let ps = format!(
+        "$ErrorActionPreference='Stop'; \
+         $exe='{exe}'; \
+         $act = New-ScheduledTaskAction -Execute $exe -WorkingDirectory (Split-Path -Parent $exe); \
+         $trg = New-ScheduledTaskTrigger -AtLogOn -User \"$env:USERNAME\"; \
+         $pri = New-ScheduledTaskPrincipal -UserId \"$env:USERNAME\" -LogonType Interactive -RunLevel Highest; \
+         Register-ScheduledTask -TaskName broadcast_station -Action $act -Trigger $trg -Principal $pri -Force | Out-Null; \
+         Write-Output 'TASK_OK'",
+        exe = exe.replace('\'', "''")
+    );
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps])
+        .output();
+    if matches!(&out, Ok(o) if o.status.success()) {
+        delete_run_key();
+        return Some("计划任务 · 最高权限（登录后启动，免 UAC）".into());
+    }
+    // 2) 回退：schtasks（/TR 带引号）
     let tr = format!("\"{}\"", exe);
     let out = std::process::Command::new("schtasks")
         .args([
@@ -24,19 +57,11 @@ pub fn install(exe: &str) -> Option<String> {
         ])
         .output();
     if matches!(&out, Ok(o) if o.status.success()) {
-        // 清掉旧的 HKCU Run，避免启动两次
-        let _ = std::process::Command::new("reg")
-            .args([
-                "delete",
-                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
-                "/v",
-                "broadcast_station",
-                "/f",
-            ])
-            .output();
+        delete_run_key();
         return Some("计划任务 · 最高权限（登录后启动，免 UAC）".into());
     }
-    // 2) 回退：HKCU Run（当前用户权限；windowLock 提权时仍会弹 UAC）
+    // 3) 最后回退：HKCU Run（当前用户权限；windowLock 提权时仍会弹 UAC）
+    delete_run_key();
     let out = std::process::Command::new("reg")
         .args([
             "add",
