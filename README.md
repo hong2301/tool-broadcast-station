@@ -257,7 +257,7 @@ src/commands/audio.volume/
 - 当前内置：`audio.volume`（音量）、`audio.speak`（朗读）、`audio.play`（预设音频）、`audio.presets`（列预设音频：读 audio.play/presets 目录）、
   `display.brightness`（亮度 0-100，可按屏幕：`screen` = `all`/序号/设备名/友好名）、
   `display.screens`（列屏）、`display.lamp`（屏幕当灯，调外部已部署的 screen-lamp 工具）、
-  `device.lock`（设备锁，调外部已部署的 windowLock / macLock）
+  `device.lock`（设备锁，调外部已部署的 windowLock / macLock；macOS 上锁定/解锁因 TCC 输入监控权限经 Terminal.app 新开窗口执行，状态只读直连）
   完整格式与加新命令步骤见 [`src/commands/README.md`](src/commands/README.md)
 
 ## 尚未做

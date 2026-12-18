@@ -76,6 +76,8 @@ struct Inner {
     last: HashMap<String, Value>,
     /// 每台设备最后一次成功的参数："device_id::action" -> params
     device_last: HashMap<String, Value>,
+    /// 上一次广播给控制台的在线状态快照（用于避免每次心跳都广播/重渲染）
+    last_online: HashMap<String, bool>,
 }
 
 fn state_path() -> std::path::PathBuf {
@@ -255,8 +257,15 @@ impl Hub {
 
     fn broadcast_devices(&self) {
         let ev = {
-            let inner = self.inner.lock().unwrap();
-            json!({"type": "devices", "devices": devices_json(&inner, now_ms())})
+            let mut inner = self.inner.lock().unwrap();
+            let now = now_ms();
+            let snap: HashMap<String, bool> = inner
+                .devices
+                .iter()
+                .map(|(k, d)| (k.clone(), now.saturating_sub(d.last_seen) < ONLINE_WINDOW_MS))
+                .collect();
+            inner.last_online = snap;
+            json!({"type": "devices", "devices": devices_json(&inner, now)})
         };
         self.broadcast(&ev);
     }
@@ -291,25 +300,40 @@ impl Hub {
         let v = req.json().unwrap_or(json!({}));
         let id = str_field(&v, "device_id");
         let now = now_ms();
-        {
+        let changed = {
             let mut inner = self.inner.lock().unwrap();
             let Some(d) = inner.devices.get_mut(&id) else {
                 return Reply::Json(409, json!({"ok": false, "error": "unknown_device"}));
             };
+            let mut changed = false;
             let n = str_field(&v, "name");
-            if !n.is_empty() {
+            if !n.is_empty() && d.name != n {
                 d.name = n;
+                changed = true;
             }
             let o = str_field(&v, "os");
-            if !o.is_empty() {
+            if !o.is_empty() && d.os != o {
                 d.os = o;
+                changed = true;
             }
             if let Some(t) = v.get("tools").and_then(|x| x.as_array()) {
-                d.tools = t.clone();
+                if &d.tools != t {
+                    d.tools = t.clone();
+                    changed = true;
+                }
             }
             d.last_seen = now;
+            // 只有真正变化（名字/os/工具/任意设备在线状态翻转）才广播，避免 8s 心跳引发全量重渲染
+            let online: HashMap<String, bool> = inner
+                .devices
+                .iter()
+                .map(|(k, d)| (k.clone(), now.saturating_sub(d.last_seen) < ONLINE_WINDOW_MS))
+                .collect();
+            changed || online != inner.last_online
+        };
+        if changed {
+            self.broadcast_devices();
         }
-        self.broadcast_devices();
         Reply::Json(200, json!({"ok": true}))
     }
 

@@ -19,11 +19,13 @@ pub fn run(cfg: &config::Config) {
     let mut backoff: u64 = 500;
     // 本地没有 device_id，或 hub 说不认识（hub 重启过）→ 需要 join
     let mut need_join = device_id.is_empty();
+    // 能力描述按 tools.json mtime 缓存，避免每次 report 都读盘解析
+    let mut tools_cache: Option<(u64, Vec<Value>)> = None;
 
     loop {
         // 1. join（带本地旧 id：hub 重启后还能拿回同一个身份）
         if need_join {
-            let desc = tools::describe(&tools::load());
+            let desc = tools_desc_cached(&mut tools_cache);
             let body = json!({"device_id": device_id, "name": name, "os": os, "tools": desc});
             match http::request_json(
                 "POST",
@@ -54,7 +56,7 @@ pub fn run(cfg: &config::Config) {
 
         // 2. 定期 report（名字 / 能力 / 在线心跳）
         if last_report == 0 || now_ms().saturating_sub(last_report) > 8_000 {
-            let desc = tools::describe(&tools::load());
+            let desc = tools_desc_cached(&mut tools_cache);
             let body = json!({"device_id": device_id, "name": name, "os": os, "tools": desc});
             match http::request_json(
                 "POST",
@@ -135,8 +137,25 @@ pub fn run(cfg: &config::Config) {
     }
 }
 
-fn save_device_id(id: &str) {
-    let mut c = config::load();
+fn tools_desc_cached(cache: &mut Option<(u64, Vec<Value>)>) -> Vec<Value> {
+    let p = config::tools_path();
+    let mtime = std::fs::metadata(&p)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    if let Some((m, desc)) = cache.as_ref() {
+        if *m == mtime {
+            return desc.clone();
+        }
+    }
+    let desc = tools::describe(&tools::load());
+    *cache = Some((mtime, desc.clone()));
+    desc
+}
+
+fn save_device_id(id: &str) {    let mut c = config::load();
     if c.device_id != id {
         c.device_id = id.to_string();
         let _ = config::save(&c);
