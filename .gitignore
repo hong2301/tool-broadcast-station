@@ -1,5 +1,7 @@
 /target/
 /logs/
-/dist/
+/dist/*
+!/dist/skills/
+!/dist/skills/**
 /.pi/
 *.log

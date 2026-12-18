@@ -38,6 +38,13 @@ body{
 input, textarea{-webkit-user-select:text; -moz-user-select:text; user-select:text; -webkit-touch-callout:default}
 button,input{font:inherit}
 
+/* ---------- 开屏动效（纯动画不依赖网络）：直接显示 logo → 平滑缩小 → 指数级放大淡出 ---------- */
+.splash{position:fixed; inset:0; z-index:100; background:#000; display:flex; align-items:center; justify-content:center}
+.splash.gone{opacity:0; pointer-events:none}
+.splash-logo{width:88px; height:88px; display:block; pointer-events:none; -webkit-user-drag:none;
+  transform-origin:50% 50%; will-change:transform,opacity}
+@media (max-width:820px){ .splash-logo{width:76px; height:76px} }
+
 /* ---------- 顶栏：logo + 模块切换器 ---------- */
 .top{
   flex:none; position:sticky; top:0; z-index:10;
@@ -257,6 +264,9 @@ body.loading #cmdcols{display:none}
 .lkstate.unlocked{color:#9a9a9a}
 .lkbtn{flex:none; align-self:center}
 .lockempty{color:var(--dim); font-size:12px; padding:6px 0; text-align:center}
+.lockloading{display:flex; align-items:center; justify-content:center; padding:8px 0}
+.lkspin{width:16px; height:16px; border-radius:50%; border:2px solid #222; border-top-color:#8a8a8a; animation:bbspin .8s linear infinite}
+@media (prefers-reduced-motion: reduce){ .lkspin{animation:none} }
 .modal{position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center; padding:16px}
 .modal.hidden{display:none}
 .modal-mask{position:absolute; inset:0; background:rgba(0,0,0,.6)}
@@ -422,6 +432,8 @@ output#volv, output#brv{
 </style>
 </head>
 <body class="loading">
+
+<div id="splash" class="splash" aria-hidden="true"><img class="splash-logo" src="/logo.svg" alt=""></div>
 
 <header class="top">
   <div class="brand">
@@ -1477,7 +1489,7 @@ output#volv, output#brv{
       if(!sel.has(d.id) || !hasTool(d, 'device.lock')) return;
       var x = lockStatus[d.id];
       if(!x){
-        html += '<div class="lockdev"><div class="lockhead"><span class="lockname">' + esc(d.name) + '</span></div></div>';
+        html += '<div class="lockdev"><div class="lockhead"><span class="lockname">' + esc(d.name) + '</span></div><div class="lockloading"><span class="lkspin"></span></div></div>';
         return;
       }
       var r = x.result || {};
@@ -1520,9 +1532,11 @@ output#volv, output#brv{
     if(!ids.length){ renderLockList(); return; }
     if(lockLoading) return;
     lockLoading = true;
+    renderLockList();
     try{
       var res = await invokeQuiet('device.lock', {op: 'status'}, ids, 8000);
       res.forEach(function(x){ if(x.device_id) lockStatus[x.device_id] = x; });
+      ids.forEach(function(id){ if(!lockStatus[id]) lockStatus[id] = {code: 3, msg: '读取失败', result: null}; });
     } finally { lockLoading = false; }
     renderLockList();
   }
@@ -1775,10 +1789,10 @@ output#volv, output#brv{
     else if(bbLoaded){ loadBlackboard(true); }
   });
   function loadBlackboard(silent){
-    if(bbInFlight) return;
+    if(bbInFlight) return Promise.resolve();
     bbInFlight = true;
     if(!silent) bbSetLoading(true);
-    fetch('/api/blackboard').then(function(r){ return r.json(); }).then(function(j){
+    return fetch('/api/blackboard').then(function(r){ return r.json(); }).then(function(j){
       if(j && j.ok){
         bbLoaded = true;
         applyBlackboard(j.text || '', 'replace', '');
@@ -1823,7 +1837,52 @@ output#volv, output#brv{
       if(j && j.name) document.title = '广播站 · ' + j.name;
     }catch(e){}
   }
+  // 开屏动效：JS 按函数计算 scale（指数加速），确保首帧可见 + 缩小段完整
+  (function(){
+    var s = document.getElementById('splash');
+    if(!s) return;
+    var logo = s.querySelector('.splash-logo');
+    var rm = false;
+    try{ rm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){}
+    if(rm){
+      setTimeout(function(){ if(s && s.parentNode) s.parentNode.removeChild(s); }, 150);
+      return;
+    }
+    var HOLD = 180, SHRINK = 320, GROW = 760, TOTAL = HOLD + SHRINK + GROW;
+    var MIN_SCALE = 0.8, MAX_SCALE = 32, K = 5.5, EXP_POW = 3.5, denom = Math.exp(K) - 1;
+    var t0 = 0;
+    function frame(now){
+      if(!t0) t0 = now;
+      var t = now - t0;
+      var sc;
+      if(t < HOLD){
+        sc = 1;
+      } else if(t < HOLD + SHRINK){
+        var p = (t - HOLD) / SHRINK;
+        var e = p * p * (3 - 2 * p);
+        sc = 1 + (MIN_SCALE - 1) * e;
+      } else {
+        var u = Math.min(1, (t - HOLD - SHRINK) / GROW);
+        var ex = (Math.exp(K * Math.pow(u, EXP_POW)) - 1) / denom;   // 高次幂指数曲线：长期蛰伏，最后瞬间爆发
+        sc = MIN_SCALE + (MAX_SCALE - MIN_SCALE) * ex;
+      }
+      if(logo) logo.style.transform = 'scale(' + sc.toFixed(4) + ')';
+      var rem = TOTAL - t;
+      var sOp = rem < 220 ? Math.max(0, rem / 220) : 1;
+      var lOp = rem < 150 ? Math.max(0, rem / 150) : 1;
+      s.style.opacity = sOp.toFixed(3);
+      if(logo) logo.style.opacity = lOp.toFixed(3);
+      if(t < TOTAL){
+        requestAnimationFrame(frame);
+      } else if(s && s.parentNode){
+        s.parentNode.removeChild(s);
+      }
+    }
+    requestAnimationFrame(frame);
+  })();
   async function boot(){
+    loadBlackboard();
+    loadStatus();
     try{
       var rd = await fetch('/api/devices');
       var jd = await rd.json();
@@ -1847,8 +1906,6 @@ output#volv, output#brv{
     lastSavedSel = selKey();
     document.body.classList.remove('loading');
     loadScreens();
-    loadStatus();
-    loadBlackboard();
     setInterval(loadStatus, 5000);
   }
 
