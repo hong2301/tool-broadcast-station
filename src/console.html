@@ -67,6 +67,7 @@ button,input{font:inherit}
 }
 .tab:hover{color:var(--txt)}
 .tab.on{color:#e2e2e2}
+.tab.hidden{display:none}
 .hbtn{
   margin-left:auto; display:inline-flex; align-items:center; justify-content:center;
   width:28px; height:28px; padding:0; background:none; border:0; border-radius:8px;
@@ -409,7 +410,7 @@ output#volv, output#brv{
 .pmdot.error{background:#e06c6c; box-shadow:0 0 6px rgba(224,108,108,.5)}
 .pmdot.paused{background:#f5b942}
 .pmdot.full{background:#4da3ff; box-shadow:0 0 6px rgba(77,163,255,.65)}
-.pmname{font-weight:700; font-size:15px; color:#fff; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.pmname{font-weight:700; font-size:15px; color:#fff; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer}
 .pmeta{flex:none; font-size:11px; color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .pmval{height:26px; line-height:26px; font-size:22px; font-weight:700; color:#e2e2e2; font-variant-numeric:tabular-nums}
 .pmbar{position:relative; height:26px; border-radius:8px; background:#121212; border:1px solid #222; overflow:hidden}
@@ -437,6 +438,10 @@ output#volv, output#brv{
 .pmlogl{color:#777; margin-right:6px}
 .pmnodata{color:#5f5f5f}
 .pmempty{color:var(--dim); font-size:13px; text-align:center; padding:28px 8px}
+.pmmenu{position:fixed; z-index:70; min-width:108px; background:#111; border:1px solid #333; border-radius:8px; padding:4px;
+  display:flex; flex-direction:column; gap:2px; box-shadow:0 6px 18px rgba(0,0,0,.6)}
+.pmmenu .cmdmi.danger{color:#e06c6c}
+.pmconfirm-text{color:#bdbdbd; font-size:13px; line-height:1.5; margin:2px 0 6px; word-break:break-word}
 
 /* ---------- toast ---------- */
 #toast{
@@ -494,7 +499,7 @@ output#volv, output#brv{
   </div>
   <nav class="tabs" id="tabs">
     <button class="tab on" data-mod="console">中控台</button>
-    <button class="tab" data-mod="progress">进度监控</button>
+    <button class="tab hidden" data-mod="progress">进度监控</button>
     <button class="tab" data-mod="blackboard">黑板</button>
     <span class="tab-ind" id="tabind" aria-hidden="true"></span>
   </nav>
@@ -628,6 +633,18 @@ output#volv, output#brv{
     <div class="modal-btns">
       <button class="btn mini" id="palcancel">取消</button>
       <button class="btn primary" id="palok">确定</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal hidden" id="pmdelmodal">
+  <div class="modal-mask" id="pmdelmask"></div>
+  <div class="modal-box" role="dialog" aria-label="删除任务">
+    <div class="mhead">删除任务</div>
+    <div class="pmconfirm-text" id="pmdeltext">确定删除这个任务卡片？</div>
+    <div class="modal-btns">
+      <button class="btn mini" id="pmdelcancel">取消</button>
+      <button class="btn primary" id="pmdelok">删除</button>
     </div>
   </div>
 </div>
@@ -1670,7 +1687,7 @@ output#volv, output#brv{
 
   // ---------- 模块切换（head 不变，只切 body） ----------
   var MODS = { console: 'mod-console', progress: 'mod-progress', blackboard: 'mod-blackboard' };
-  var MOD_ORDER = ['console', 'progress', 'blackboard'];
+  var MOD_ORDER = ['console', 'blackboard'];
   var curMod = 'console';
   function moveTabInd(){
     var nav = $('tabs'), ind = $('tabind');
@@ -1917,6 +1934,119 @@ output#volv, output#brv{
   var pmTouched = {};
   var pmEls = {};
   var pmIdleTimers = {};
+  var pmMenu = null, pmMenuFor = null, pmDelId = null;
+  function pmSavedOrder(){
+    try{ var a = JSON.parse(localStorage.getItem('bs.pmorder') || 'null'); return Array.isArray(a) ? a : []; }catch(e){ return []; }
+  }
+  function pmSaveOrder(){
+    try{ localStorage.setItem('bs.pmorder', JSON.stringify(progressOrder)); }catch(e){}
+  }
+  function pmCloseMenu(){
+    if(pmMenu && pmMenu.parentNode) pmMenu.parentNode.removeChild(pmMenu);
+    pmMenu = null; pmMenuFor = null;
+  }
+  function pmMoveTask(id, toFront){
+    var idx = progressOrder.indexOf(id);
+    if(idx < 0) return;
+    progressOrder.splice(idx, 1);
+    if(toFront) progressOrder.unshift(id); else progressOrder.push(id);
+    var box = $('pmgrid');
+    if(box){
+      progressOrder.forEach(function(tid){
+        var els = pmEls[tid];
+        if(els && els.card) box.appendChild(els.card);
+      });
+    }
+    pmSaveOrder();
+    pmSyncExpanded();
+  }
+  function pmOpenMenu(id, anchor){
+    if(pmMenu && pmMenuFor === id){ pmCloseMenu(); return; }
+    pmCloseMenu();
+    var m = document.createElement('div');
+    m.className = 'pmmenu';
+    m.innerHTML = '<button class="cmdmi" data-act="first">移到最前</button>' +
+      '<button class="cmdmi" data-act="last">移到最末</button>' +
+      '<button class="cmdmi danger" data-act="del">删除</button>';
+    document.body.appendChild(m);
+    pmMenu = m; pmMenuFor = id;
+    var r = anchor.getBoundingClientRect();
+    var left = Math.min(window.innerWidth - 120, Math.max(8, r.left));
+    var top = r.bottom + 4;
+    if(top + 116 > window.innerHeight - 8) top = Math.max(8, r.top - 118);
+    m.style.left = left + 'px';
+    m.style.top = top + 'px';
+    Array.prototype.forEach.call(m.querySelectorAll('.cmdmi'), function(b){
+      b.addEventListener('click', function(e){
+        e.stopPropagation();
+        var act = b.getAttribute('data-act');
+        pmCloseMenu();
+        if(act === 'first') pmMoveTask(id, true);
+        else if(act === 'last') pmMoveTask(id, false);
+        else if(act === 'del') pmAskDelete(id);
+      });
+    });
+  }
+  function pmSyncTabs(){
+    var has = progressOrder.length > 0;
+    var btn = document.querySelector('.tab[data-mod="progress"]');
+    if(btn) btn.classList.toggle('hidden', !has);
+    MOD_ORDER = has ? ['console', 'progress', 'blackboard'] : ['console', 'blackboard'];
+    if(!has && curMod === 'progress'){ showModule('console'); return; }
+    moveTabInd();
+  }
+  function pmRemoveTask(id){
+    var els = pmEls[id];
+    if(els && els.card && els.card.parentNode) els.card.parentNode.removeChild(els.card);
+    delete pmEls[id];
+    if(pmIdleTimers[id]){ clearTimeout(pmIdleTimers[id]); delete pmIdleTimers[id]; }
+    delete progressTasks[id];
+    delete pmTouched[id];
+    var idx = progressOrder.indexOf(id);
+    if(idx >= 0) progressOrder.splice(idx, 1);
+    pmSaveOrder();
+    renderProgress();
+    pmSyncTabs();
+  }
+  function pmAskDelete(id){
+    var t = progressTasks[id];
+    pmDelId = id;
+    var txt = $('pmdeltext');
+    if(txt) txt.textContent = '确定删除任务「' + ((t && (t.name || t.task)) || id) + '」的卡片吗？';
+    var modal = $('pmdelmodal');
+    if(modal) modal.classList.remove('hidden');
+  }
+  function pmCloseDelete(){
+    pmDelId = null;
+    var modal = $('pmdelmodal');
+    if(modal) modal.classList.add('hidden');
+  }
+  (function(){
+    var modal = $('pmdelmodal');
+    if(!modal) return;
+    var mask = $('pmdelmask'), cancel = $('pmdelcancel'), ok = $('pmdelok');
+    if(mask) mask.addEventListener('click', pmCloseDelete);
+    if(cancel) cancel.addEventListener('click', pmCloseDelete);
+    if(ok) ok.addEventListener('click', function(){
+      var id = pmDelId;
+      if(!id){ pmCloseDelete(); return; }
+      startLoading(ok);
+      fetch('/api/progress/delete', {
+        method: 'POST', headers: {'content-type': 'application/json'},
+        body: JSON.stringify({task: id})
+      }).catch(function(){}).then(function(){
+        return stopLoading(ok);
+      }).then(function(){
+        pmCloseDelete();
+        pmRemoveTask(id);
+      });
+    });
+  })();
+  document.addEventListener('click', function(e){
+    if(!pmMenu) return;
+    if(pmMenu.contains(e.target)) return;
+    pmCloseMenu();
+  });
   function pmIsExpanded(id){
     if(Object.prototype.hasOwnProperty.call(pmTouched, id)) return !!pmTouched[id];
     return progressOrder.length > 0 && progressOrder.length <= 2;
@@ -1998,6 +2128,10 @@ output#volv, output#brv{
       var tid = card.getAttribute('data-task');
       pmTouched[tid] = !pmIsExpanded(tid);
       pmSyncExpanded();
+    });
+    els.name.addEventListener('click', function(e){
+      e.stopPropagation();
+      pmOpenMenu(id, els.name);
     });
     var lb = els.logbox;
     lb.addEventListener('scroll', function(){
@@ -2161,7 +2295,15 @@ output#volv, output#brv{
       t.logs = Array.isArray(t.logs) ? t.logs.slice(-150) : [];
       progressTasks[t.task] = t;
     });
+    var saved = pmSavedOrder();
+    if(saved.length){
+      var ordered = [];
+      saved.forEach(function(id){ if(progressTasks[id] && ordered.indexOf(id) < 0) ordered.push(id); });
+      progressOrder.forEach(function(id){ if(ordered.indexOf(id) < 0) ordered.push(id); });
+      progressOrder = ordered;
+    }
     renderProgress();
+    pmSyncTabs();
   }
   function upsertProgressTask(t, log){
     if(!t || !t.task) return;
@@ -2176,7 +2318,10 @@ output#volv, output#brv{
     t.logs = logs;
     progressTasks[t.task] = t;
     pmUpdateCard(t.task, t);
-    if(isNew) pmSyncExpanded();
+    if(isNew){
+      pmSyncExpanded();
+      pmSyncTabs();
+    }
   }
   var pmResizeT = null;
   window.addEventListener('resize', function(){
@@ -2305,6 +2450,7 @@ output#volv, output#brv{
       else if(m.type === 'state'){ applyState(m.last || {}, m.device_last || {}, false); }
       else if(m.type === 'blackboard'){ applyBlackboard(m.text || '', m.op || 'replace', m.added || ''); }
       else if(m.type === 'progress'){ upsertProgressTask(m.task, m.log); }
+      else if(m.type === 'progress_remove'){ pmRemoveTask(m.task); }
     }catch(e){}
   };
   es.onerror = function(){ /* EventSource 自动重连 */ };

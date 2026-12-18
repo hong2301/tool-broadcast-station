@@ -221,6 +221,8 @@ struct Inner {
     /// 进度监控任务状态（仅内存）
     progress: HashMap<String, ProgressTask>,
     progress_order: Vec<String>,
+    /// 已在进度监控里删除的任务 id；后续上报忽略（直到 hub 重启）
+    progress_dismissed: std::collections::HashSet<String>,
 }
 
 fn state_path() -> std::path::PathBuf {
@@ -371,6 +373,7 @@ impl Hub {
             ("GET", "/api/progress") => self.get_progress(),
             ("POST", "/api/progress") => self.progress_log(req),
             ("POST", "/api/progress/log") => self.progress_log(req),
+            ("POST", "/api/progress/delete") => self.delete_progress(req),
             _ => Reply::Json(404, json!({"ok": false, "error": "not_found"})),
         }
     }
@@ -580,6 +583,9 @@ impl Hub {
         };
         let task_json = {
             let mut inner = self.inner.lock().unwrap();
+            if inner.progress_dismissed.contains(&id) {
+                return;
+            }
             let is_new = !inner.progress.contains_key(&id);
             if is_new {
                 inner.progress_order.push(id.clone());
@@ -703,6 +709,23 @@ impl Hub {
             return Reply::Json(400, json!({"ok": false, "error": "invalid_line", "accepted": 0, "ignored": ignored}));
         }
         Reply::Json(200, json!({"ok": true, "accepted": accepted, "ignored": ignored}))
+    }
+
+    /// 进度监控：删除任务卡片（内存移除，并忽略该任务后续上报直到 hub 重启）
+    fn delete_progress(&self, req: &Request) -> Reply {
+        let v = req.json().unwrap_or(json!({}));
+        let task = str_field(&v, "task");
+        if task.is_empty() {
+            return Reply::Json(400, json!({"ok": false, "error": "missing_task"}));
+        }
+        {
+            let mut inner = self.inner.lock().unwrap();
+            inner.progress.remove(&task);
+            inner.progress_order.retain(|x| x != &task);
+            inner.progress_dismissed.insert(task.clone());
+        }
+        self.broadcast(&json!({"type": "progress_remove", "task": task}));
+        Reply::Json(200, json!({"ok": true, "task": task}))
     }
 
     /// 进度监控：单个 JSON 汇报（一次 API 一次上报；PROGRESS 字段 + 可选 log 文本）
