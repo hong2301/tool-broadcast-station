@@ -88,7 +88,7 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
 
 /* ---------- 布局：终端固定顶部 + 命令区垂直滚动 ---------- */
 .termbar{
-  flex:none;
+  flex:none; position:relative; z-index:5;
   padding:16px 16px 0;
   padding-left:calc(16px + env(safe-area-inset-left));
   padding-right:calc(16px + env(safe-area-inset-right));
@@ -97,10 +97,18 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
   max-width:1100px; margin:0 auto; position:relative;
   background:var(--panel); border:3px solid var(--line); border-radius:var(--radius);
   padding:12px 12px 16px;
+  transform-origin:50% 0;
+  transform:scale(var(--ts,1));
+  will-change:transform;
+  transition:transform .16s ease-out, box-shadow .16s ease-out;
+}
+.termbar.scrolled .terminner{
+  box-shadow:0 10px 28px rgba(0,0,0,.55);
 }
 .terminner .ph{margin-bottom:8px}
 .cmds{
   flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch;
+  position:relative; z-index:1;
   padding:16px;
   padding-left:calc(16px + env(safe-area-inset-left));
   padding-right:calc(16px + env(safe-area-inset-right));
@@ -202,10 +210,13 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
 .skel-term{width:118px; height:40px; flex:none}
 .skel-chip{width:120px; height:28px; border-radius:20px; display:inline-block}
 .skel-line{height:14px; border-radius:7px; margin:8px 0}
-.skel-ctrl{display:none; height:38px; width:100%}
-/* 加载中：控制区先显骨架，等 /api/state 恢复记忆值后再显示，避免“先默认值再跳” */
-body.loading .ctrl{display:none}
-body.loading .skel-ctrl{display:block}
+/* 加载中：只在终端卡片里显骨架；命令卡片整体隐藏（DOM 保留、后台隐形加载），命令区只显一个整体骨架 */
+.cmdskel{display:none}
+body.loading .cmdskel{display:flex; flex-direction:column; min-height:100%}
+body.loading #cmdcols{display:none}
+.cmdskel-box{flex:1; display:flex; flex-direction:column; gap:12px; background:var(--panel); border:0; border-radius:var(--radius); padding:18px 16px}
+.cmdskel-title{flex:none; height:20px; width:26%; border-radius:7px}
+.cmdskel-row{flex:1 1 0; min-height:42px; margin:0; border-radius:10px}
 @media (prefers-reduced-motion: reduce){ .skel{animation:none} }
 
 /* ---------- 操作区 ---------- */
@@ -235,13 +246,14 @@ body.loading .skel-ctrl{display:block}
 .lockrow{display:flex; align-items:flex-start; gap:8px; padding:6px 0; font-size:12px; color:#bdbdbd}
 .lkdot{width:8px; height:8px; border-radius:50%; flex:none; background:#4a4a4a; margin-top:5px}
 .lkdot.on{background:#30d158; box-shadow:0 0 6px rgba(48,209,88,.6)}
-.lkdot.part{background:#f5b942; box-shadow:0 0 6px rgba(245,185,66,.5)}
 .lkmeta{flex:1; min-width:0}
-.lkname{color:#d8d8d8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-.lksub{color:var(--dim); font-size:11px; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-.lkst{font-size:10px; margin-left:4px; padding:1px 5px; border-radius:6px; background:#1a1a1a; color:#9a9a9a}
-.lkst.locked{color:#30d158}
-.lkst.partial{color:#f5b942}
+.lkname{color:#d8d8d8; line-height:1.4; word-break:break-word; display:flex; align-items:center; gap:5px}
+.lksub{color:var(--dim); font-size:11px; margin-top:2px; line-height:1.35; word-break:break-word}
+.lkstate{display:inline-flex; align-items:center; flex:none; margin-left:1px}
+.lkic{width:14px; height:14px; display:block; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+.lkstate.locked{color:#9a9a9a}
+.lkstate.partial{color:#f5b942}
+.lkstate.unlocked{color:#9a9a9a}
 .lkbtn{flex:none; align-self:center}
 .lockempty{color:var(--dim); font-size:12px; padding:2px 0}
 .modal{position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center; padding:16px}
@@ -429,11 +441,20 @@ output#volv, output#brv{
     </div>
 
     <div class="cmds" id="cmds">
-    <div class="cols">
+    <div class="cols cmdskel" id="cmdskel" aria-hidden="true">
+      <div class="cmdskel-box">
+        <div class="skel skel-line cmdskel-title"></div>
+        <div class="skel skel-line cmdskel-row" style="width:100%"></div>
+        <div class="skel skel-line cmdskel-row" style="width:100%"></div>
+        <div class="skel skel-line cmdskel-row" style="width:78%"></div>
+        <div class="skel skel-line cmdskel-row" style="width:100%"></div>
+        <div class="skel skel-line cmdskel-row" style="width:64%"></div>
+      </div>
+    </div>
+    <div class="cols" id="cmdcols">
     <section class="ops">
     <div class="panel" data-cmd="volume">
       <div class="ph"><span>音量</span></div>
-      <div class="skel skel-ctrl"></div>
       <div class="row ctrl">
         <input id="vol" type="range" min="0" max="100" value="40" step="1">
         <output id="volv">40</output>
@@ -443,7 +464,6 @@ output#volv, output#brv{
 
     <div class="panel" data-cmd="speak">
       <div class="ph"><span>播放声音</span><span class="hint">输入文字，点播放让电脑读出来</span></div>
-      <div class="skel skel-ctrl"></div>
       <div class="row wraprow ctrl">
         <input id="saytext" type="text" placeholder="输入要播放的内容…" maxlength="500">
         <button id="saygo" class="btn primary">▶ 播放</button>
@@ -453,7 +473,6 @@ output#volv, output#brv{
 
     <div class="panel" data-cmd="brightness">
       <div class="ph"><span>亮度</span></div>
-      <div class="skel skel-ctrl"></div>
       <div class="row wraprow ctrl">
         <input id="br" type="range" min="0" max="100" value="50" step="1">
         <output id="brv">50</output>
@@ -464,7 +483,6 @@ output#volv, output#brv{
 
     <div class="panel" data-cmd="lamp">
       <div class="ph"><span>屏幕灯</span></div>
-      <div class="skel skel-ctrl"></div>
       <div class="ctrl">
         <div class="row lampops">
           <button id="lampcur" class="lampcur" title="打开调色盘"><span class="lampdot" id="lampdot"></span><span id="lamphex">255, 255, 255</span></button>
@@ -476,11 +494,7 @@ output#volv, output#brv{
     </div>
 
     <div class="panel" data-cmd="lock">
-      <div class="ph"><span>设备锁</span><span class="phbtns">
-        <button id="lockbuiltinon" class="btn primary">锁定内置</button>
-        <button id="lockbuiltinoff" class="btn primary">解锁内置</button>
-      </span></div>
-      <div class="skel skel-ctrl"></div>
+      <div class="ph"><span>设备锁</span></div>
       <div class="ctrl"><div id="locklist"></div></div>
     </div>
     </section>
@@ -1349,27 +1363,53 @@ output#volv, output#brv{
     if(!r || x.code !== 0) return [];
     var list = [];
     if(Array.isArray(r.groups) && r.groups.length){
-      // 按物理设备组（一套键鼠=一个组，如蓝牙键鼠、内置 i8042 键鼠）
+      // 按物理设备组（一套键鼠=一个组，如蓝牙设备；内置键盘/触控板为两个独立设备）
       var byGroup = {};
+      var byKey = {};
       (r.devices || []).forEach(function(d){
-        if(!d.group || d.lockable === false) return;
-        (byGroup[d.group] = byGroup[d.group] || []).push(d);
+        if(!d || d.lockable === false) return;
+        if(d.key) byKey[d.key] = d;
+        if(d.group) (byGroup[d.group] = byGroup[d.group] || []).push(d);
       });
       r.groups.forEach(function(g){
-        if(g.lockable === false) return;
-        var members = byGroup[g.group] || [];
+        if(!g || g.lockable === false) return;
+        var members = [];
+        if(Array.isArray(g.devices) && g.devices.length){
+          g.devices.forEach(function(k){ if(byKey[k]) members.push(byKey[k]); });
+        }
+        if(!members.length && g.group) members = byGroup[g.group] || [];
         var mem = members.map(function(d){
-          return (d.kind ? d.kind + ' ' : '') + (d.name || d.key || '');
+          var nm = d.name || d.key || '';
+          var k = d.kind || '';
+          if(/clickpad|touchpad|touch pad/i.test(nm)) k = '触控板';
+          return (k ? k + ' ' : '') + nm;
         });
         var anyErr = members.some(function(d){ return d.status && d.status !== 'OK'; });
-        var locked = g.locked === true;
-        var state = locked ? 'locked' : (anyErr ? 'partial' : 'unlocked');
+        var st = g.state;
+        if(st !== 'locked' && st !== 'partial' && st !== 'unlocked'){
+          var gLocked = g.locked === true;
+          st = gLocked ? 'locked' : (anyErr ? 'partial' : 'unlocked');
+        }
+        var online;
+        if(typeof g.online === 'boolean') online = g.online;
+        else online = members.some(function(d){ return d.present === true || d.status === 'OK'; });
+        if(!members.length) online = false;
+        var name = g.label;
+        if(!name){
+          if(g.builtin){
+            var hasPad = members.some(function(d){ return /clickpad|touchpad|touch pad/i.test(d.name || '') || d.kind === '触控板'; });
+            name = hasPad ? '内置键盘 + 触控板' : ((g.name || g.group) + '（内置）');
+          } else {
+            name = g.name || g.group;
+          }
+        }
         list.push({
           target: g.builtin ? 'builtin' : g.group,
-          name: (g.name || g.group) + (g.builtin ? '（内置）' : ''),
+          name: name,
           members: mem,
-          state: state,
-          locked: locked
+          state: st,
+          online: online,
+          locked: st === 'locked'
         });
       });
     } else if(Array.isArray(r.devices)){
@@ -1381,11 +1421,22 @@ output#volv, output#brv{
           name: (d.kind ? d.kind + ' ' : '') + (d.name || d.key || ''),
           members: [],
           state: d.locked === true ? 'locked' : 'unlocked',
+          online: (typeof d.present === 'boolean') ? d.present : true,
           locked: d.locked === true
         });
       });
     }
     return list;
+  }
+  var LOCK_ICON = {
+    locked: '<path d="M7 10V7a5 5 0 0 1 10 0v3"/><rect x="4.5" y="10" width="15" height="10.5" rx="2.2"/>',
+    partial: '<path d="M7 10V7a5 5 0 0 1 10 0v3"/><rect x="4.5" y="10" width="15" height="10.5" rx="2.2"/>',
+    unlocked: '<path d="M8.5 10V7a4.2 4.2 0 0 1 8-2"/><rect x="4.5" y="10" width="15" height="10.5" rx="2.2"/>'
+  };
+  function lockStateIcon(st){
+    if(st === 'unlocked') return '';
+    var title = st === 'partial' ? '部分锁定' : '已锁';
+    return '<span class="lkstate ' + st + '" title="' + title + '"><svg class="lkic" viewBox="0 0 24 24">' + (LOCK_ICON[st] || LOCK_ICON.locked) + '</svg></span>';
   }
   function renderLockList(){
     var box = $('locklist');
@@ -1399,24 +1450,21 @@ output#volv, output#brv{
       if(!sel.has(d.id) || !hasTool(d, 'device.lock')) return;
       var x = lockStatus[d.id];
       if(!x){
-        html += '<div class="lockdev"><div class="lockhead"><span class="lockname">' + esc(d.name) + '</span><span class="lockmsg">读取状态中…</span></div></div>';
+        html += '<div class="lockdev"><div class="lockhead"><span class="lockname">' + esc(d.name) + '</span></div></div>';
         return;
       }
-      var msg = x.msg || '';
       var r = x.result || {};
-      if(r.requires_reboot && r.locked !== false) msg += '（需重启生效）';
-      html += '<div class="lockdev"><div class="lockhead"><span class="lockname">' + esc(d.name) + '</span><span class="lockmsg">' + esc(msg) + '</span></div>';
+      var headMsg = (r.requires_reboot && r.locked !== false) ? '需重启生效' : '';
+      html += '<div class="lockdev"><div class="lockhead"><span class="lockname">' + esc(d.name) + '</span>' + (headMsg ? '<span class="lockmsg">' + headMsg + '</span>' : '') + '</div>';
       if(x.code !== 0) html += '<div class="lockempty">' + esc(x.msg || '读取失败') + '</div>';
       var entries = lockNormEntries(x);
       if(!entries.length) html += '<div class="lockempty">无可锁设备</div>';
       entries.forEach(function(en){
-        var stTxt = en.state === 'locked' ? '已锁' : (en.state === 'partial' ? '部分锁定' : '未锁');
-        var dotCls = en.state === 'locked' ? 'on' : (en.state === 'partial' ? 'part' : 'off');
+        var dotCls = en.online ? 'on' : 'off';
         html += '<div class="lockrow" title="' + esc(en.target) + '">' +
           '<span class="lkdot ' + dotCls + '"></span>' +
           '<div class="lkmeta">' +
-            '<div class="lkname">' + esc(en.name) + ' <span class="lkst ' + en.state + '">' + stTxt + '</span></div>' +
-            (en.members.length ? '<div class="lksub">' + esc(en.members.join(' · ')) + '</div>' : '') +
+            '<div class="lkname">' + esc(en.name) + lockStateIcon(en.state) + '</div>' +
           '</div>' +
           '<button class="btn mini lkbtn" data-dev="' + esc(d.id) + '" data-target="' + esc(en.target) + '" data-op="on">锁</button>' +
           '<button class="btn mini lkbtn" data-dev="' + esc(d.id) + '" data-target="' + esc(en.target) + '" data-op="off">解锁</button>' +
@@ -1456,26 +1504,6 @@ output#volv, output#brv{
     if(need.length && !lockLoading){ loadLockStatus(need); }
     else { renderLockList(); }
   }
-  function lockBuiltinAction(op, btn){
-    var ids = devices.filter(function(d){ return sel.has(d.id) && hasTool(d, 'device.lock'); }).map(function(d){ return d.id; });
-    if(!ids.length){ toast('请先选择支持设备锁的终端'); return; }
-    startLoading(btn);
-    (async function(){
-      try{
-        for(var i = 0; i < ids.length; i++){
-          var j = await invoke('device.lock', {op: op, target: 'builtin'}, null, [ids[i]], 15000);
-          delete lockStatus[ids[i]];
-          (function(id, pending){
-            setTimeout(function(){ loadLockStatus([id], true); }, pending ? 3000 : 400);
-          })(ids[i], j && j.pending > 0);
-        }
-      } finally {
-        await stopLoading(btn);
-      }
-    })();
-  }
-  $('lockbuiltinon').addEventListener('click', function(){ lockBuiltinAction('on', this); });
-  $('lockbuiltinoff').addEventListener('click', function(){ lockBuiltinAction('off', this); });
 
   // ---------- 记忆（hub 端持久化） ----------
   function applyState(last, dl, restoreUi){
@@ -1633,6 +1661,25 @@ output#volv, output#brv{
       window._wheelT = setTimeout(function(){ wheelAcc = 0; }, 200);
     }
   }, { passive: true });
+
+  // 命令区滚动进度 → 终端卡片渐进放大浮起（transform 不影响布局）
+  (function(){
+    var cmdsEl = document.getElementById('cmds');
+    var termbarEl = document.querySelector('.termbar');
+    if(!cmdsEl || !termbarEl) return;
+    var raf = 0;
+    function syncTermScale(){
+      raf = 0;
+      var p = Math.min(1, Math.max(0, cmdsEl.scrollTop / 48));
+      var eased = p * p * (3 - 2 * p);   // smoothstep：滚 0→48px 内渐进放大到 1.04
+      termbarEl.style.setProperty('--ts', (1 + 0.04 * eased).toFixed(4));
+      termbarEl.classList.toggle('scrolled', p > 0);
+    }
+    cmdsEl.addEventListener('scroll', function(){
+      if(!raf) raf = requestAnimationFrame(syncTermScale);
+    }, { passive: true });
+    syncTermScale();
+  })();
 
   // ---------- 初始加载 ----------
   async function refreshAll(){
