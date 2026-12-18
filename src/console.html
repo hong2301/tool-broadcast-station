@@ -397,25 +397,46 @@ output#volv, output#brv{
   scrollbar-width:thin; scrollbar-color:#333 transparent}
 .pmwrap::-webkit-scrollbar{width:6px}
 .pmwrap::-webkit-scrollbar-thumb{background:#333; border-radius:3px}
-.pmgrid{max-width:1100px; margin:0 auto; display:flex; flex-direction:column; gap:12px}
-@media (min-width:821px){ .pmgrid{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start} }
-.pmcard{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:14px; min-width:0}
-.pmhead{display:flex; align-items:center; gap:8px; margin-bottom:10px}
+.pmgrid{max-width:1100px; width:100%; margin:0 auto; display:flex; flex-direction:column; gap:12px}
+.pmgrid.fit{height:100%}
+.pmgrid.fit .pmcard{flex:0 0 auto}
+.pmcard{display:flex; flex-direction:column; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:14px; min-width:0; cursor:pointer; overflow:hidden; transition:height .22s ease}
+.pmhead{display:flex; align-items:center; gap:8px; margin-bottom:10px; flex:none}
+.pmcontent{flex:none}
 .pmdot{width:8px; height:8px; border-radius:50%; flex:none; background:#4a4a4a}
 .pmdot.running{background:#30d158; box-shadow:0 0 6px rgba(48,209,88,.65)}
 .pmdot.done{background:#bdbdbd}
 .pmdot.error{background:#e06c6c; box-shadow:0 0 6px rgba(224,108,108,.5)}
 .pmdot.paused{background:#f5b942}
+.pmdot.full{background:#4da3ff; box-shadow:0 0 6px rgba(77,163,255,.65)}
 .pmname{font-weight:700; font-size:15px; color:#fff; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .pmeta{flex:none; font-size:11px; color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .pmval{height:26px; line-height:26px; font-size:22px; font-weight:700; color:#e2e2e2; font-variant-numeric:tabular-nums}
 .pmbar{position:relative; height:26px; border-radius:8px; background:#121212; border:1px solid #222; overflow:hidden}
 .pmbar i{position:absolute; left:0; top:0; bottom:0; width:0; background:#2c2c2c; border-radius:7px; transition:width .25s linear}
 .pmbar.done i{background:#1f3a27}
+.pmbar.full i{background:#1f3a55}
 .pmbar .pmbt{position:absolute; inset:0; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:0 9px; font-size:11px; color:#d0d0d0; white-space:nowrap; pointer-events:none; font-variant-numeric:tabular-nums}
 .pmbar .pmbl{overflow:hidden; text-overflow:ellipsis; min-width:0}
 .pmbar .pmbr{flex:none; min-width:42px; text-align:right}
-.pmempty{grid-column:1/-1; color:var(--dim); font-size:13px; text-align:center; padding:28px 8px}
+.pmlogwrap{display:grid; grid-template-rows:0fr; flex:0 0 auto; min-height:0; margin-top:0; overflow:hidden; visibility:hidden;
+  transition:grid-template-rows .22s ease, margin-top .22s ease, visibility 0s linear .22s}
+.pmcard.open .pmlogwrap{grid-template-rows:1fr; margin-top:10px; visibility:visible; transition:grid-template-rows .22s ease, margin-top .22s ease, visibility 0s}
+.pmgrid.fit .pmcard.open .pmlogwrap{flex:1 1 auto; min-height:0}
+.pmlogbox{min-height:0; max-height:220px; overflow:hidden; -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
+  padding:8px 10px; background:#0a0a0a; border:1px solid #181818; border-radius:8px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11px; line-height:1.55; color:#8f8f8f;
+  cursor:default; scrollbar-width:thin; scrollbar-color:#333 transparent}
+.pmcard.open .pmlogbox{overflow-y:auto}
+.pmgrid.fit .pmcard.open .pmlogbox{max-height:none; height:100%}
+.pmlogbox::-webkit-scrollbar{width:5px}
+.pmlogbox::-webkit-scrollbar-thumb{background:#333; border-radius:3px}
+.pmlogline{white-space:pre-wrap; word-break:break-all}
+.pmlogline.prog{color:#5f5f5f}
+.pmlogt{color:#555; margin-right:6px}
+.pmlogl{color:#777; margin-right:6px}
+.pmnodata{color:#5f5f5f}
+.pmempty{color:var(--dim); font-size:13px; text-align:center; padding:28px 8px}
 
 /* ---------- toast ---------- */
 #toast{
@@ -1678,6 +1699,9 @@ output#volv, output#brv{
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function(b){
       b.classList.toggle('on', b.getAttribute('data-mod') === id);
     });
+    if(id === 'progress'){
+      requestAnimationFrame(function(){ if(typeof pmSyncExpanded === 'function') pmSyncExpanded(); });
+    }
     moveTabInd();
   }
   window.addEventListener('resize', moveTabInd);
@@ -1890,78 +1914,278 @@ output#volv, output#brv{
     function p2(n){ return n < 10 ? '0' + n : '' + n; }
     return p2(d.getDate()) + '日' + p2(d.getHours()) + ':' + p2(d.getMinutes());
   }
+  var pmTouched = {};
+  var pmEls = {};
+  var pmIdleTimers = {};
+  function pmIsExpanded(id){
+    if(Object.prototype.hasOwnProperty.call(pmTouched, id)) return !!pmTouched[id];
+    return progressOrder.length > 0 && progressOrder.length <= 2;
+  }
+  function pmLogLineEl(l){
+    var d = document.createElement('div');
+    d.className = 'pmlogline' + (l.progress ? ' prog' : '');
+    var t = document.createElement('span');
+    t.className = 'pmlogt';
+    var at = String(l.at || '');
+    if(at.length >= 19){
+      t.textContent = at.slice(11, 19);
+    } else if(l.at_ms){
+      var dt = new Date(l.at_ms);
+      function p2(n){ return n < 10 ? '0' + n : '' + n; }
+      t.textContent = p2(dt.getHours()) + ':' + p2(dt.getMinutes()) + ':' + p2(dt.getSeconds());
+    }
+    var lv = document.createElement('span');
+    lv.className = 'pmlogl';
+    lv.textContent = l.level || 'INFO';
+    d.appendChild(t);
+    d.appendChild(lv);
+    d.appendChild(document.createTextNode(l.msg || ''));
+    return d;
+  }
+  function pmScrollLog(els, force){
+    var lb = els.logbox;
+    if(!lb) return;
+    if(!els.follow && !force) return;
+    var maxTop = Math.max(0, lb.scrollHeight - lb.clientHeight);
+    els.ignoreTop = maxTop;
+    els.ignoreUntil = Date.now() + 120;
+    lb.scrollTop = maxTop;
+  }
+  function pmAppendLogs(els, logs){
+    var lb = els.logbox;
+    for(var i = els.renderedLogs; i < logs.length; i++){
+      lb.appendChild(pmLogLineEl(logs[i]));
+    }
+    els.renderedLogs = logs.length;
+    if(els.follow){
+      requestAnimationFrame(function(){ if(lb.isConnected) pmScrollLog(els, true); });
+    }
+  }
+  function pmEnsureCard(id){
+    if(pmEls[id]) return pmEls[id];
+    var box = $('pmgrid');
+    var empty = box.querySelector('.pmempty');
+    if(empty) empty.remove();
+    var card = document.createElement('div');
+    card.className = 'pmcard closed';
+    card.setAttribute('data-task', id);
+    card.setAttribute('aria-expanded', 'false');
+    card.innerHTML =
+      '<div class="pmhead"><span class="pmdot"></span><span class="pmname"></span><span class="pmeta" style="display:none"></span></div>' +
+      '<div class="pmcontent"><div class="pmbar" style="display:none"><i></i><div class="pmbt"><span class="pmbl"></span><span class="pmbr"></span></div></div><div class="pmval" style="display:none">—</div></div>' +
+      '<div class="pmlogwrap"><div class="pmlogbox"></div></div>';
+    var els = {
+      id: id,
+      card: card,
+      head: card.querySelector('.pmhead'),
+      dot: card.querySelector('.pmdot'),
+      name: card.querySelector('.pmname'),
+      meta: card.querySelector('.pmeta'),
+      content: card.querySelector('.pmcontent'),
+      bar: card.querySelector('.pmbar'),
+      fill: card.querySelector('.pmbar i'),
+      bl: card.querySelector('.pmbl'),
+      br: card.querySelector('.pmbr'),
+      val: card.querySelector('.pmval'),
+      logwrap: card.querySelector('.pmlogwrap'),
+      logbox: card.querySelector('.pmlogbox'),
+      renderedLogs: 0,
+      follow: true,
+      ignoreTop: null,
+      ignoreUntil: 0
+    };
+    card.addEventListener('click', function(){
+      var tid = card.getAttribute('data-task');
+      pmTouched[tid] = !pmIsExpanded(tid);
+      pmSyncExpanded();
+    });
+    var lb = els.logbox;
+    lb.addEventListener('scroll', function(){
+      var now = Date.now();
+      if(els.ignoreTop !== null && now <= els.ignoreUntil && Math.abs(lb.scrollTop - els.ignoreTop) < 2) return;
+      var atBottom = (lb.scrollHeight - lb.scrollTop - lb.clientHeight) < 8;
+      if(atBottom){
+        els.follow = true;
+        if(pmIdleTimers[id]){ clearTimeout(pmIdleTimers[id]); pmIdleTimers[id] = null; }
+      } else {
+        els.follow = false;
+        if(pmIdleTimers[id]) clearTimeout(pmIdleTimers[id]);
+        pmIdleTimers[id] = setTimeout(function(){
+          pmIdleTimers[id] = null;
+          var e2 = pmEls[id];
+          if(!e2) return;
+          e2.follow = true;
+          pmScrollLog(e2, true);
+        }, 3000);
+      }
+    }, { passive: true });
+    box.appendChild(card);
+    pmEls[id] = els;
+    return els;
+  }
+  function pmUpdateCard(id, t){
+    var els = pmEnsureCard(id);
+    var st = (t.status || 'running').toLowerCase();
+    els.name.textContent = t.name || t.task || id;
+    els.name.title = t.task || id;
+    var cur = (typeof t.current === 'number' && isFinite(t.current)) ? t.current : null;
+    var hasTotal = (typeof t.total === 'number' && isFinite(t.total) && t.total > 0);
+    var full = !!(hasTotal && cur !== null && cur >= t.total);
+    var dotCls = pmStatusCls(st);
+    if(full && (st === 'running' || st === 'done')) dotCls = 'full';
+    els.dot.className = 'pmdot ' + dotCls;
+    els.dot.title = full ? '已完成' : pmStatusLabel(st);
+    var pct = null, hdrMeta = '';
+    if(hasTotal && cur !== null){
+      pct = Math.max(0, Math.min(100, cur / t.total * 100));
+      if(st === 'done') hdrMeta = '已完成';
+      else if(st === 'error' || st === 'failed') hdrMeta = '出错';
+      else if(st === 'paused') hdrMeta = '已暂停';
+      else if(st === 'waiting') hdrMeta = '等待中';
+      else {
+        var dt = (t.updated_at - t.first_at) / 1000;
+        var dv = (typeof t.first_current === 'number') ? (cur - t.first_current) : 0;
+        if(dt > 0.2 && dv > 0 && cur < t.total){
+          var rate = dv / dt;
+          var eta = (t.total - cur) / rate;
+          if(isFinite(eta) && eta > 0){
+            hdrMeta = '预' + pmDurShort(eta) + '(' + pmFinishDay(eta) + ') ' + pmRateStr(rate);
+          }
+        }
+      }
+    }
+    if(hdrMeta){ els.meta.textContent = hdrMeta; els.meta.style.display = ''; }
+    else { els.meta.textContent = ''; els.meta.style.display = 'none'; }
+    if(hasTotal && cur !== null){
+      els.bar.style.display = '';
+      els.val.style.display = 'none';
+      els.bar.classList.toggle('done', st === 'done');
+      els.bar.classList.toggle('full', full);
+      els.fill.style.width = pct.toFixed(2) + '%';
+      var remain = Math.max(0, t.total - cur);
+      els.bl.textContent = pmNum(cur) + '/' + pmNum(t.total) + ' | 剩余 ' + pmNum(remain);
+      els.br.textContent = pct.toFixed(1) + '%';
+    } else {
+      els.bar.style.display = 'none';
+      els.val.style.display = '';
+      els.val.textContent = cur !== null ? pmNum(cur) : '—';
+    }
+    var logs = Array.isArray(t.logs) ? t.logs : [];
+    if(els.renderedLogs > logs.length){
+      els.logbox.innerHTML = '';
+      els.renderedLogs = 0;
+    }
+    pmAppendLogs(els, logs);
+  }
+  function pmClosedHeight(els){
+    var cs = window.getComputedStyle(els.card);
+    var hs = window.getComputedStyle(els.head);
+    return Math.ceil(
+      parseFloat(cs.paddingTop || '0') + parseFloat(cs.paddingBottom || '0') +
+      parseFloat(cs.borderTopWidth || '0') + parseFloat(cs.borderBottomWidth || '0') +
+      els.head.offsetHeight + parseFloat(hs.marginBottom || '0') + els.content.offsetHeight
+    );
+  }
+  function pmSyncExpanded(){
+    var box = $('pmgrid');
+    if(!box) return;
+    var n = progressOrder.length;
+    if(!n) return;
+    var fit = n > 0 && n <= 2;
+    box.className = 'pmgrid' + (fit ? ' fit' : '');
+    var openCount = 0;
+    progressOrder.forEach(function(id){
+      var els = pmEls[id];
+      if(!els) return;
+      var expanded = pmIsExpanded(id);
+      els.card.classList.toggle('open', expanded);
+      els.card.classList.toggle('closed', !expanded);
+      els.card.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      if(expanded) openCount++;
+    });
+    if(fit && box.clientHeight > 0){
+      var gap = 12, closedTotal = 0;
+      progressOrder.forEach(function(id){
+        var els = pmEls[id];
+        if(!els) return;
+        if(!pmIsExpanded(id)) closedTotal += pmClosedHeight(els);
+      });
+      var eachOpen = openCount > 0 ? Math.max(86, (box.clientHeight - gap * (n - 1) - closedTotal) / openCount) : 0;
+      progressOrder.forEach(function(id){
+        var els = pmEls[id];
+        if(!els) return;
+        var h = pmIsExpanded(id) ? eachOpen : pmClosedHeight(els);
+        els.card.style.height = Math.ceil(h) + 'px';
+      });
+    } else {
+      progressOrder.forEach(function(id){
+        var els = pmEls[id];
+        if(els) els.card.style.height = '';
+      });
+    }
+    progressOrder.forEach(function(id){
+      var els = pmEls[id];
+      if(!els) return;
+      if(pmIsExpanded(id) && els.follow){
+        requestAnimationFrame(function(){ pmScrollLog(els, true); });
+      }
+    });
+  }
   function renderProgress(){
     var box = $('pmgrid');
     if(!box) return;
     if(!progressOrder.length){
+      box.className = 'pmgrid';
       box.innerHTML = '<div class="pmempty">当前没有监控任务</div>';
+      pmEls = {};
       return;
     }
-    var html = '';
+    if(box.querySelector('.pmempty')) box.innerHTML = '';
     progressOrder.forEach(function(id){
       var t = progressTasks[id];
-      if(!t) return;
-      var st = (t.status || 'running').toLowerCase();
-      var scls = pmStatusCls(st);
-      var title = t.name || t.task || id;
-      var cur = (typeof t.current === 'number' && isFinite(t.current)) ? t.current : null;
-      var hasTotal = (typeof t.total === 'number' && isFinite(t.total) && t.total > 0);
-      var hdrMeta = '', pct = null;
-      if(hasTotal && cur !== null){
-        pct = Math.max(0, Math.min(100, cur / t.total * 100));
-        if(st === 'done'){
-          hdrMeta = '已完成';
-        } else if(st === 'error' || st === 'failed'){
-          hdrMeta = '出错';
-        } else if(st === 'paused'){
-          hdrMeta = '已暂停';
-        } else if(st === 'waiting'){
-          hdrMeta = '等待中';
-        } else {
-          var dt = (t.updated_at - t.first_at) / 1000;
-          var dv = (typeof t.first_current === 'number') ? (cur - t.first_current) : 0;
-          if(dt > 0.2 && dv > 0 && cur < t.total){
-            var rate = dv / dt;
-            var eta = (t.total - cur) / rate;
-            if(isFinite(eta) && eta > 0){
-              hdrMeta = '预' + pmDurShort(eta) + '(' + pmFinishDay(eta) + ') ' + pmRateStr(rate);
-            }
-          }
-        }
-      }
-      html += '<div class="pmcard" data-task="' + esc(id) + '">';
-      html += '<div class="pmhead"><span class="pmdot ' + scls + '" title="' + esc(pmStatusLabel(st)) + '"></span>' +
-        '<span class="pmname" title="' + esc(t.task || id) + '">' + esc(title) + '</span>' +
-        (hdrMeta ? '<span class="pmeta" title="预计需要/完成时间/速率">' + esc(hdrMeta) + '</span>' : '') + '</div>';
-      if(hasTotal && cur !== null){
-        var remain = Math.max(0, t.total - cur);
-        html += '<div class="pmbar' + (st === 'done' ? ' done' : '') + '">' +
-          '<i style="width:' + pct.toFixed(2) + '%"></i>' +
-          '<div class="pmbt"><span class="pmbl">' + esc(pmNum(cur)) + '/' + esc(pmNum(t.total)) + ' | 剩余 ' + esc(pmNum(remain)) + '</span>' +
-          '<span class="pmbr">' + pct.toFixed(1) + '%</span></div></div>';
-      } else {
-        html += '<div class="pmval">' + esc(cur !== null ? pmNum(cur) : '—') + '</div>';
-      }
-      html += '</div>';
+      if(t) pmUpdateCard(id, t);
     });
-    box.innerHTML = html;
+    pmSyncExpanded();
   }
   function applyProgressSnapshot(list){
+    var box = $('pmgrid');
+    if(box) box.innerHTML = '';
+    for(var k in pmIdleTimers){ if(pmIdleTimers[k]) clearTimeout(pmIdleTimers[k]); }
+    pmIdleTimers = {};
+    pmEls = {};
     progressTasks = {};
     progressOrder = [];
     (list || []).forEach(function(t){
       if(!t || !t.task) return;
       if(!progressTasks[t.task]) progressOrder.push(t.task);
+      t.logs = Array.isArray(t.logs) ? t.logs.slice(-150) : [];
       progressTasks[t.task] = t;
     });
     renderProgress();
   }
-  function upsertProgressTask(t){
+  function upsertProgressTask(t, log){
     if(!t || !t.task) return;
-    if(!progressTasks[t.task]) progressOrder.push(t.task);
+    var old = progressTasks[t.task];
+    var isNew = !old;
+    if(isNew) progressOrder.push(t.task);
+    var logs = old && Array.isArray(old.logs) ? old.logs : [];
+    if(log){
+      logs = logs.concat([log]);
+      if(logs.length > 150) logs = logs.slice(logs.length - 150);
+    }
+    t.logs = logs;
     progressTasks[t.task] = t;
-    renderProgress();
+    pmUpdateCard(t.task, t);
+    if(isNew) pmSyncExpanded();
   }
+  var pmResizeT = null;
+  window.addEventListener('resize', function(){
+    clearTimeout(pmResizeT);
+    pmResizeT = setTimeout(function(){
+      var mp = $('mod-progress');
+      if(mp && !mp.classList.contains('hidden')) pmSyncExpanded();
+    }, 60);
+  });
   function loadProgress(){
     return fetch('/api/progress').then(function(r){ return r.json(); }).then(function(j){
       if(j && j.ok) applyProgressSnapshot(j.tasks || []);
@@ -2080,7 +2304,7 @@ output#volv, output#brv{
       else if(m.type === 'command'){ upsertRecord(m.record); }
       else if(m.type === 'state'){ applyState(m.last || {}, m.device_last || {}, false); }
       else if(m.type === 'blackboard'){ applyBlackboard(m.text || '', m.op || 'replace', m.added || ''); }
-      else if(m.type === 'progress'){ upsertProgressTask(m.task); }
+      else if(m.type === 'progress'){ upsertProgressTask(m.task, m.log); }
     }catch(e){}
   };
   es.onerror = function(){ /* EventSource 自动重连 */ };

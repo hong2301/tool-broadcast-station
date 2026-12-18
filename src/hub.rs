@@ -81,7 +81,11 @@ struct ProgressTask {
     updated_at: u64,
     first_at: u64,
     first_current: Option<f64>,
+    /// 最近日志（仅内存，最多 120 条）
+    logs: VecDeque<Value>,
 }
+
+const PROGRESS_LOGS_MAX: usize = 120;
 
 fn num_val(x: f64) -> Value {
     if x.fract() == 0.0 && x.abs() < 9e15 {
@@ -91,8 +95,8 @@ fn num_val(x: f64) -> Value {
     }
 }
 
-fn progress_task_json(t: &ProgressTask) -> Value {
-    json!({
+fn progress_task_json(t: &ProgressTask, include_logs: bool) -> Value {
+    let mut v = json!({
         "task": t.task,
         "name": t.name,
         "current": t.current.map(num_val),
@@ -106,7 +110,13 @@ fn progress_task_json(t: &ProgressTask) -> Value {
         "updated_at": t.updated_at,
         "first_at": t.first_at,
         "first_current": t.first_current.map(num_val),
-    })
+    });
+    if include_logs {
+        if let Some(obj) = v.as_object_mut() {
+            obj.insert("logs".to_string(), json!(t.logs));
+        }
+    }
+    v
 }
 
 fn valid_log_ts(s: &str) -> bool {
@@ -130,10 +140,13 @@ fn valid_log_ts(s: &str) -> bool {
 
 struct ParsedLogLine {
     ts: String,
+    level: String,
     task: String,
     plain: Option<String>,
     progress: Option<Value>,
     json_task: Option<String>,
+    log_override: Option<String>,
+    at_ms: Option<u64>,
 }
 
 /// 统一日志模板：`YYYY-MM-DD HH:MM:SS LEVEL <task>: <message>`
@@ -169,19 +182,25 @@ fn parse_progress_line(line: &str) -> Option<ParsedLogLine> {
                 .filter(|x| !x.is_empty());
             return Some(ParsedLogLine {
                 ts: s[..19].to_string(),
+                level,
                 task: scope.to_string(),
                 plain: None,
                 progress: Some(v),
                 json_task,
+                log_override: None,
+                at_ms: None,
             });
         }
     }
     Some(ParsedLogLine {
         ts: s[..19].to_string(),
+        level,
         task: scope.to_string(),
         plain: Some(msg.to_string()),
         progress: None,
         json_task: None,
+        log_override: None,
+        at_ms: None,
     })
 }
 
@@ -350,6 +369,7 @@ impl Hub {
             ("POST", "/api/blackboard") => self.set_blackboard(req),
             ("POST", "/api/blackboard/append") => self.append_blackboard(req),
             ("GET", "/api/progress") => self.get_progress(),
+            ("POST", "/api/progress") => self.progress_log(req),
             ("POST", "/api/progress/log") => self.progress_log(req),
             _ => Reply::Json(404, json!({"ok": false, "error": "not_found"})),
         }
@@ -533,7 +553,7 @@ impl Hub {
             .progress_order
             .iter()
             .filter_map(|id| inner.progress.get(id))
-            .map(progress_task_json)
+            .map(|t| progress_task_json(t, true))
             .collect();
         Reply::Json(200, json!({"ok": true, "tasks": tasks}))
     }
@@ -541,6 +561,23 @@ impl Hub {
     fn apply_progress_line(&self, parsed: ParsedLogLine) {
         let id = parsed.json_task.clone().unwrap_or_else(|| parsed.task.clone());
         let now = now_ms();
+        let at_ms = parsed.at_ms.unwrap_or(now);
+        let log_entry = match &parsed.log_override {
+            Some(m) => json!({
+                "at": parsed.ts.clone(), "at_ms": at_ms, "level": parsed.level.clone(),
+                "msg": m, "progress": false
+            }),
+            None => match &parsed.progress {
+                Some(js) => json!({
+                    "at": parsed.ts.clone(), "at_ms": at_ms, "level": parsed.level.clone(),
+                    "msg": format!("PROGRESS {}", js), "progress": true
+                }),
+                None => json!({
+                    "at": parsed.ts.clone(), "at_ms": at_ms, "level": parsed.level.clone(),
+                    "msg": parsed.plain.clone().unwrap_or_default(), "progress": false
+                }),
+            },
+        };
         let task_json = {
             let mut inner = self.inner.lock().unwrap();
             let is_new = !inner.progress.contains_key(&id);
@@ -561,8 +598,13 @@ impl Hub {
                 updated_at: now,
                 first_at: now,
                 first_current: None,
+                logs: VecDeque::new(),
             });
             entry.updated_at = now;
+            entry.logs.push_back(log_entry.clone());
+            while entry.logs.len() > PROGRESS_LOGS_MAX {
+                entry.logs.pop_front();
+            }
             if let Some(js) = parsed.progress {
                 let current = js.get("current").and_then(|x| x.as_f64());
                 let total = js.get("total").and_then(|x| x.as_f64());
@@ -608,9 +650,9 @@ impl Hub {
                     entry.first_current = None;
                 }
             }
-            progress_task_json(entry)
+            progress_task_json(entry, false)
         };
-        self.broadcast(&json!({"type": "progress", "task": task_json}));
+        self.broadcast(&json!({"type": "progress", "task": task_json, "log": log_entry}));
     }
 
     /// 进度监控：接收统一模板日志行（JSON `{line}`/`{lines}` 或原始文本行）
@@ -628,6 +670,8 @@ impl Hub {
                         }
                     } else if let Some(s) = v.get("line").and_then(|x| x.as_str()) {
                         lines.push(s.to_string());
+                    } else if v.get("task").and_then(|x| x.as_str()).map(|s| !s.trim().is_empty()).unwrap_or(false) {
+                        return self.progress_report(&v);
                     } else {
                         return Reply::Json(400, json!({"ok": false, "error": "missing_line"}));
                     }
@@ -659,6 +703,39 @@ impl Hub {
             return Reply::Json(400, json!({"ok": false, "error": "invalid_line", "accepted": 0, "ignored": ignored}));
         }
         Reply::Json(200, json!({"ok": true, "accepted": accepted, "ignored": ignored}))
+    }
+
+    /// 进度监控：单个 JSON 汇报（一次 API 一次上报；PROGRESS 字段 + 可选 log 文本）
+    fn progress_report(&self, v: &Value) -> Reply {
+        let task = v.get("task").and_then(|x| x.as_str()).map(|s| s.trim().to_string()).unwrap_or_default();
+        if task.is_empty() {
+            return Reply::Json(400, json!({"ok": false, "error": "missing_task"}));
+        }
+        let current = match v.get("current").and_then(|x| x.as_f64()) {
+            Some(c) => c,
+            None => return Reply::Json(400, json!({"ok": false, "error": "invalid_current"})),
+        };
+        let ts = v.get("ts").and_then(|x| x.as_str()).map(|s| s.trim()).filter(|s| valid_log_ts(s)).unwrap_or("").to_string();
+        let level = v.get("level").and_then(|x| x.as_str()).map(|s| s.trim().to_ascii_uppercase()).filter(|s| !s.is_empty()).unwrap_or_else(|| "INFO".to_string());
+        let log_override = v.get("log").or_else(|| v.get("message")).or_else(|| v.get("msg"))
+            .and_then(|x| x.as_str()).map(|s| s.to_string()).filter(|s| !s.is_empty())
+            .or_else(|| v.get("note").and_then(|x| x.as_str()).map(|s| s.to_string()).filter(|s| !s.is_empty()));
+        let mut prog = v.clone();
+        if let Some(obj) = prog.as_object_mut() {
+            obj.insert("current".to_string(), json!(current));
+        }
+        let parsed = ParsedLogLine {
+            ts,
+            level,
+            task: task.clone(),
+            plain: None,
+            progress: Some(prog),
+            json_task: Some(task.clone()),
+            log_override,
+            at_ms: Some(now_ms()),
+        };
+        self.apply_progress_line(parsed);
+        Reply::Json(200, json!({"ok": true, "task": task}))
     }
 
     /// 黑板：读当前文本
