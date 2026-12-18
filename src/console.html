@@ -389,6 +389,34 @@ output#volv, output#brv{
   font-family:inherit; font-size:15px; line-height:1.65; outline:none;
   overflow-y:auto; -webkit-overflow-scrolling:touch; scrollbar-width:thin; scrollbar-color:#333 transparent;}
 
+/* ---------- 进度监控 ---------- */
+.pmwrap{flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:16px;
+  padding-left:calc(16px + env(safe-area-inset-left));
+  padding-right:calc(16px + env(safe-area-inset-right));
+  padding-bottom:calc(16px + env(safe-area-inset-bottom));
+  scrollbar-width:thin; scrollbar-color:#333 transparent}
+.pmwrap::-webkit-scrollbar{width:6px}
+.pmwrap::-webkit-scrollbar-thumb{background:#333; border-radius:3px}
+.pmgrid{max-width:1100px; margin:0 auto; display:flex; flex-direction:column; gap:12px}
+@media (min-width:821px){ .pmgrid{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start} }
+.pmcard{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:14px; min-width:0}
+.pmhead{display:flex; align-items:center; gap:8px; margin-bottom:10px}
+.pmdot{width:8px; height:8px; border-radius:50%; flex:none; background:#4a4a4a}
+.pmdot.running{background:#30d158; box-shadow:0 0 6px rgba(48,209,88,.65)}
+.pmdot.done{background:#bdbdbd}
+.pmdot.error{background:#e06c6c; box-shadow:0 0 6px rgba(224,108,108,.5)}
+.pmdot.paused{background:#f5b942}
+.pmname{font-weight:700; font-size:15px; color:#fff; flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.pmeta{flex:none; font-size:11px; color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.pmval{height:26px; line-height:26px; font-size:22px; font-weight:700; color:#e2e2e2; font-variant-numeric:tabular-nums}
+.pmbar{position:relative; height:26px; border-radius:8px; background:#121212; border:1px solid #222; overflow:hidden}
+.pmbar i{position:absolute; left:0; top:0; bottom:0; width:0; background:#2c2c2c; border-radius:7px; transition:width .25s linear}
+.pmbar.done i{background:#1f3a27}
+.pmbar .pmbt{position:absolute; inset:0; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:0 9px; font-size:11px; color:#d0d0d0; white-space:nowrap; pointer-events:none; font-variant-numeric:tabular-nums}
+.pmbar .pmbl{overflow:hidden; text-overflow:ellipsis; min-width:0}
+.pmbar .pmbr{flex:none; min-width:42px; text-align:right}
+.pmempty{grid-column:1/-1; color:var(--dim); font-size:13px; text-align:center; padding:28px 8px}
+
 /* ---------- toast ---------- */
 #toast{
   position:fixed; left:50%; bottom:24px; transform:translateX(-50%) translateY(20px);
@@ -423,6 +451,10 @@ output#volv, output#brv{
     padding-right:calc(12px + env(safe-area-inset-right));
     padding-bottom:calc(12px + env(safe-area-inset-bottom));}
   .bbtext{font-size:16px}
+  .pmwrap{padding:12px;
+    padding-left:calc(12px + env(safe-area-inset-left));
+    padding-right:calc(12px + env(safe-area-inset-right));
+    padding-bottom:calc(12px + env(safe-area-inset-bottom));}
   .terminals{gap:8px}
   .term{padding:10px 12px}
   .ph{flex-wrap:wrap}
@@ -536,7 +568,9 @@ output#volv, output#brv{
     </div>
   </section>
 
-  <section class="module hidden" id="mod-progress"></section>
+  <section class="module hidden" id="mod-progress">
+    <div class="pmwrap"><div class="pmgrid" id="pmgrid"><div class="pmempty">当前没有监控任务</div></div></div>
+  </section>
   <section class="module hidden" id="mod-blackboard">
     <div class="bbwrap">
       <textarea id="bbtext" class="bbtext" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
@@ -1812,6 +1846,127 @@ output#volv, output#brv{
     });
   }
 
+  // ---------- 进度监控（内存态；API 推送统一日志行） ----------
+  var progressTasks = {}, progressOrder = [];
+  function pmNum(n){
+    if(n === null || typeof n === 'undefined' || !isFinite(n)) return '';
+    return Math.abs(n - Math.round(n)) < 1e-9 ? String(Math.round(n)) : String(Math.round(n * 100) / 100);
+  }
+  function pmDur(sec){
+    sec = Math.max(0, Math.round(sec));
+    if(sec < 60) return sec + ' 秒';
+    if(sec < 3600) return Math.floor(sec / 60) + ' 分 ' + (sec % 60) + ' 秒';
+    return Math.floor(sec / 3600) + ' 小时 ' + Math.floor((sec % 3600) / 60) + ' 分';
+  }
+  function pmStatusLabel(s){
+    if(s === 'running') return '运行中';
+    if(s === 'done') return '已完成';
+    if(s === 'error' || s === 'failed') return '出错';
+    if(s === 'paused') return '已暂停';
+    if(s === 'waiting') return '等待中';
+    return s || '运行中';
+  }
+  function pmDurShort(sec){
+    function p2(n){ return n < 10 ? '0' + n : '' + n; }
+    sec = Math.max(0, Math.round(sec));
+    if(sec < 60) return sec + 's';
+    if(sec < 3600) return '0h' + p2(Math.floor(sec / 60)) + 'm';
+    if(sec < 86400) return Math.floor(sec / 3600) + 'h' + p2(Math.floor((sec % 3600) / 60)) + 'm';
+    return Math.floor(sec / 86400) + 'd' + p2(Math.floor((sec % 86400) / 3600)) + 'h';
+  }
+  function pmRateStr(rate){
+    return rate.toFixed(1) + '/s';
+  }
+  function pmStatusCls(s){
+    if(s === 'running') return 'running';
+    if(s === 'done') return 'done';
+    if(s === 'error' || s === 'failed') return 'error';
+    if(s === 'paused') return 'paused';
+    return '';
+  }
+  function pmFinishDay(etaSec){
+    var d = new Date(Date.now() + etaSec * 1000);
+    function p2(n){ return n < 10 ? '0' + n : '' + n; }
+    return p2(d.getDate()) + '日' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+  }
+  function renderProgress(){
+    var box = $('pmgrid');
+    if(!box) return;
+    if(!progressOrder.length){
+      box.innerHTML = '<div class="pmempty">当前没有监控任务</div>';
+      return;
+    }
+    var html = '';
+    progressOrder.forEach(function(id){
+      var t = progressTasks[id];
+      if(!t) return;
+      var st = (t.status || 'running').toLowerCase();
+      var scls = pmStatusCls(st);
+      var title = t.name || t.task || id;
+      var cur = (typeof t.current === 'number' && isFinite(t.current)) ? t.current : null;
+      var hasTotal = (typeof t.total === 'number' && isFinite(t.total) && t.total > 0);
+      var hdrMeta = '', pct = null;
+      if(hasTotal && cur !== null){
+        pct = Math.max(0, Math.min(100, cur / t.total * 100));
+        if(st === 'done'){
+          hdrMeta = '已完成';
+        } else if(st === 'error' || st === 'failed'){
+          hdrMeta = '出错';
+        } else if(st === 'paused'){
+          hdrMeta = '已暂停';
+        } else if(st === 'waiting'){
+          hdrMeta = '等待中';
+        } else {
+          var dt = (t.updated_at - t.first_at) / 1000;
+          var dv = (typeof t.first_current === 'number') ? (cur - t.first_current) : 0;
+          if(dt > 0.2 && dv > 0 && cur < t.total){
+            var rate = dv / dt;
+            var eta = (t.total - cur) / rate;
+            if(isFinite(eta) && eta > 0){
+              hdrMeta = '预' + pmDurShort(eta) + '(' + pmFinishDay(eta) + ') ' + pmRateStr(rate);
+            }
+          }
+        }
+      }
+      html += '<div class="pmcard" data-task="' + esc(id) + '">';
+      html += '<div class="pmhead"><span class="pmdot ' + scls + '" title="' + esc(pmStatusLabel(st)) + '"></span>' +
+        '<span class="pmname" title="' + esc(t.task || id) + '">' + esc(title) + '</span>' +
+        (hdrMeta ? '<span class="pmeta" title="预计需要/完成时间/速率">' + esc(hdrMeta) + '</span>' : '') + '</div>';
+      if(hasTotal && cur !== null){
+        var remain = Math.max(0, t.total - cur);
+        html += '<div class="pmbar' + (st === 'done' ? ' done' : '') + '">' +
+          '<i style="width:' + pct.toFixed(2) + '%"></i>' +
+          '<div class="pmbt"><span class="pmbl">' + esc(pmNum(cur)) + '/' + esc(pmNum(t.total)) + ' | 剩余 ' + esc(pmNum(remain)) + '</span>' +
+          '<span class="pmbr">' + pct.toFixed(1) + '%</span></div></div>';
+      } else {
+        html += '<div class="pmval">' + esc(cur !== null ? pmNum(cur) : '—') + '</div>';
+      }
+      html += '</div>';
+    });
+    box.innerHTML = html;
+  }
+  function applyProgressSnapshot(list){
+    progressTasks = {};
+    progressOrder = [];
+    (list || []).forEach(function(t){
+      if(!t || !t.task) return;
+      if(!progressTasks[t.task]) progressOrder.push(t.task);
+      progressTasks[t.task] = t;
+    });
+    renderProgress();
+  }
+  function upsertProgressTask(t){
+    if(!t || !t.task) return;
+    if(!progressTasks[t.task]) progressOrder.push(t.task);
+    progressTasks[t.task] = t;
+    renderProgress();
+  }
+  function loadProgress(){
+    return fetch('/api/progress').then(function(r){ return r.json(); }).then(function(j){
+      if(j && j.ok) applyProgressSnapshot(j.tasks || []);
+    }).catch(function(){});
+  }
+
   // ---------- 初始加载 ----------
   async function refreshAll(){
     try{
@@ -1891,6 +2046,7 @@ output#volv, output#brv{
   async function boot(){
     loadBlackboard();
     loadStatus();
+    loadProgress();
     // 首屏接口并行：devices / history / state 同时发起；拿到 devices 后立即并行读屏
     var pDev = fetch('/api/devices').then(function(r){ return r.json(); }).catch(function(){ return {}; });
     var pHist = fetch('/api/history').then(function(r){ return r.json(); }).catch(function(){ return {}; });
@@ -1923,6 +2079,7 @@ output#volv, output#brv{
       else if(m.type === 'command'){ upsertRecord(m.record); }
       else if(m.type === 'state'){ applyState(m.last || {}, m.device_last || {}, false); }
       else if(m.type === 'blackboard'){ applyBlackboard(m.text || '', m.op || 'replace', m.added || ''); }
+      else if(m.type === 'progress'){ upsertProgressTask(m.task); }
     }catch(e){}
   };
   es.onerror = function(){ /* EventSource 自动重连 */ };

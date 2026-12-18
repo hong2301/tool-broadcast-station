@@ -64,6 +64,127 @@ struct Queued {
     params: Value,
 }
 
+/// 进度监控：只存在内存里的任务卡状态（不落盘、不追踪进程/文件，
+/// 只是接收统一模板日志并解析出最新卡片状态）。重启 hub 即清空。
+#[derive(Clone)]
+struct ProgressTask {
+    task: String,
+    name: Option<String>,
+    current: Option<f64>,
+    total: Option<f64>,
+    unit: String,
+    status: String,
+    note: String,
+    last_log: Option<String>,
+    last_log_at: Option<String>,
+    started_at: u64,
+    updated_at: u64,
+    first_at: u64,
+    first_current: Option<f64>,
+}
+
+fn num_val(x: f64) -> Value {
+    if x.fract() == 0.0 && x.abs() < 9e15 {
+        json!(x.round() as i64)
+    } else {
+        json!(x)
+    }
+}
+
+fn progress_task_json(t: &ProgressTask) -> Value {
+    json!({
+        "task": t.task,
+        "name": t.name,
+        "current": t.current.map(num_val),
+        "total": t.total.map(num_val),
+        "unit": t.unit,
+        "status": t.status,
+        "note": t.note,
+        "last_log": t.last_log,
+        "last_log_at": t.last_log_at,
+        "started_at": t.started_at,
+        "updated_at": t.updated_at,
+        "first_at": t.first_at,
+        "first_current": t.first_current.map(num_val),
+    })
+}
+
+fn valid_log_ts(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 19 {
+        return false;
+    }
+    for (i, c) in b.iter().enumerate() {
+        let ok = match i {
+            4 | 7 => *c == b'-',
+            10 => *c == b' ',
+            13 | 16 => *c == b':',
+            _ => c.is_ascii_digit(),
+        };
+        if !ok {
+            return false;
+        }
+    }
+    true
+}
+
+struct ParsedLogLine {
+    ts: String,
+    task: String,
+    plain: Option<String>,
+    progress: Option<Value>,
+    json_task: Option<String>,
+}
+
+/// 统一日志模板：`YYYY-MM-DD HH:MM:SS LEVEL <task>: <message>`
+/// 特例：message = `PROGRESS {json}`（JSON 字段：current[,total,unit,status,note,name,task]）
+fn parse_progress_line(line: &str) -> Option<ParsedLogLine> {
+    let s = line.trim_end_matches(['\r', '\n']);
+    if s.len() < 24 || !valid_log_ts(&s[..19]) {
+        return None;
+    }
+    let rest = s[19..].strip_prefix(' ')?.trim_start();
+    let mut parts = rest.splitn(2, ' ');
+    let level = parts.next()?.to_ascii_uppercase();
+    if !matches!(level.as_str(), "INFO" | "WARN" | "WARNING" | "ERROR" | "DEBUG" | "TRACE") {
+        return None;
+    }
+    let after = parts.next()?.trim_start();
+    let (scope, msg) = after.split_once(':')?;
+    let scope = scope.trim();
+    if scope.is_empty() {
+        return None;
+    }
+    let msg = msg.trim_start();
+    if let Some(restj) = msg.strip_prefix("PROGRESS") {
+        if restj.is_empty() || restj.starts_with(char::is_whitespace) {
+            let v: Value = serde_json::from_str(restj.trim()).ok()?;
+            if !v.is_object() || v.get("current").and_then(|x| x.as_f64()).is_none() {
+                return None;
+            }
+            let json_task = v
+                .get("task")
+                .and_then(|x| x.as_str())
+                .map(|x| x.trim().to_string())
+                .filter(|x| !x.is_empty());
+            return Some(ParsedLogLine {
+                ts: s[..19].to_string(),
+                task: scope.to_string(),
+                plain: None,
+                progress: Some(v),
+                json_task,
+            });
+        }
+    }
+    Some(ParsedLogLine {
+        ts: s[..19].to_string(),
+        task: scope.to_string(),
+        plain: Some(msg.to_string()),
+        progress: None,
+        json_task: None,
+    })
+}
+
 #[derive(Default)]
 struct Inner {
     devices: HashMap<String, Device>,
@@ -78,6 +199,9 @@ struct Inner {
     device_last: HashMap<String, Value>,
     /// 上一次广播给控制台的在线状态快照（用于避免每次心跳都广播/重渲染）
     last_online: HashMap<String, bool>,
+    /// 进度监控任务状态（仅内存）
+    progress: HashMap<String, ProgressTask>,
+    progress_order: Vec<String>,
 }
 
 fn state_path() -> std::path::PathBuf {
@@ -225,6 +349,8 @@ impl Hub {
             ("GET", "/api/blackboard") => self.get_blackboard(),
             ("POST", "/api/blackboard") => self.set_blackboard(req),
             ("POST", "/api/blackboard/append") => self.append_blackboard(req),
+            ("GET", "/api/progress") => self.get_progress(),
+            ("POST", "/api/progress/log") => self.progress_log(req),
             _ => Reply::Json(404, json!({"ok": false, "error": "not_found"})),
         }
     }
@@ -398,6 +524,141 @@ impl Hub {
         };
         self.save_and_push_state(&last, &dl);
         Reply::Json(200, json!({"ok": true}))
+    }
+
+    /// 进度监控：读取当前内存中的任务卡列表
+    fn get_progress(&self) -> Reply {
+        let inner = self.inner.lock().unwrap();
+        let tasks: Vec<Value> = inner
+            .progress_order
+            .iter()
+            .filter_map(|id| inner.progress.get(id))
+            .map(progress_task_json)
+            .collect();
+        Reply::Json(200, json!({"ok": true, "tasks": tasks}))
+    }
+
+    fn apply_progress_line(&self, parsed: ParsedLogLine) {
+        let id = parsed.json_task.clone().unwrap_or_else(|| parsed.task.clone());
+        let now = now_ms();
+        let task_json = {
+            let mut inner = self.inner.lock().unwrap();
+            let is_new = !inner.progress.contains_key(&id);
+            if is_new {
+                inner.progress_order.push(id.clone());
+            }
+            let entry = inner.progress.entry(id.clone()).or_insert_with(|| ProgressTask {
+                task: id.clone(),
+                name: None,
+                current: None,
+                total: None,
+                unit: String::new(),
+                status: "running".to_string(),
+                note: String::new(),
+                last_log: None,
+                last_log_at: None,
+                started_at: now,
+                updated_at: now,
+                first_at: now,
+                first_current: None,
+            });
+            entry.updated_at = now;
+            if let Some(js) = parsed.progress {
+                let current = js.get("current").and_then(|x| x.as_f64());
+                let total = js.get("total").and_then(|x| x.as_f64());
+                let new_status = js
+                    .get("status")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("running")
+                    .to_string();
+                let prev_running = entry.status == "running";
+                if let Some(n) = js.get("name").and_then(|x| x.as_str()) {
+                    if !n.is_empty() {
+                        entry.name = Some(n.to_string());
+                    }
+                }
+                if new_status == "running" && !prev_running {
+                    // 重新开始运行：重置速率/ETA 基线
+                    entry.started_at = now;
+                    entry.first_at = now;
+                    entry.first_current = current;
+                }
+                if entry.first_current.is_none() {
+                    entry.first_current = current;
+                    entry.first_at = now;
+                }
+                if let Some(c) = current {
+                    entry.current = Some(c);
+                }
+                entry.total = total;
+                if let Some(unit) = js.get("unit").and_then(|x| x.as_str()) {
+                    entry.unit = unit.to_string();
+                }
+                if let Some(note) = js.get("note").and_then(|x| x.as_str()) {
+                    entry.note = note.to_string();
+                }
+                entry.status = new_status;
+            } else if let Some(msg) = parsed.plain {
+                entry.last_log = Some(msg);
+                entry.last_log_at = Some(parsed.ts);
+                if !is_new && entry.status == "done" {
+                    entry.status = "running".to_string();
+                    entry.started_at = now;
+                    entry.first_at = now;
+                    entry.first_current = None;
+                }
+            }
+            progress_task_json(entry)
+        };
+        self.broadcast(&json!({"type": "progress", "task": task_json}));
+    }
+
+    /// 进度监控：接收统一模板日志行（JSON `{line}`/`{lines}` 或原始文本行）
+    fn progress_log(&self, req: &Request) -> Reply {
+        let body = req.body.trim();
+        let mut lines: Vec<String> = Vec::new();
+        if body.starts_with('{') {
+            match serde_json::from_str::<Value>(body) {
+                Ok(v) => {
+                    if let Some(arr) = v.get("lines").and_then(|x| x.as_array()) {
+                        for x in arr {
+                            if let Some(s) = x.as_str() {
+                                lines.push(s.to_string());
+                            }
+                        }
+                    } else if let Some(s) = v.get("line").and_then(|x| x.as_str()) {
+                        lines.push(s.to_string());
+                    } else {
+                        return Reply::Json(400, json!({"ok": false, "error": "missing_line"}));
+                    }
+                }
+                Err(_) => return Reply::Json(400, json!({"ok": false, "error": "bad_json"})),
+            }
+        } else {
+            for l in req.body.lines() {
+                if !l.trim().is_empty() {
+                    lines.push(l.to_string());
+                }
+            }
+        }
+        let mut accepted = 0usize;
+        let mut ignored = 0usize;
+        for l in lines {
+            if l.trim().is_empty() {
+                continue;
+            }
+            match parse_progress_line(&l) {
+                Some(p) => {
+                    self.apply_progress_line(p);
+                    accepted += 1;
+                }
+                None => ignored += 1,
+            }
+        }
+        if accepted == 0 && ignored > 0 {
+            return Reply::Json(400, json!({"ok": false, "error": "invalid_line", "accepted": 0, "ignored": ignored}));
+        }
+        Reply::Json(200, json!({"ok": true, "accepted": accepted, "ignored": ignored}))
     }
 
     /// 黑板：读当前文本
