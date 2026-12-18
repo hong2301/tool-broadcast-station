@@ -1343,15 +1343,20 @@ output#volv, output#brv{
     var r = x && x.result;
     if(!r || x.code !== 0) return [];
     var list = [];
-    if(Array.isArray(r.groups) && r.groups.length){
+    // 优先按 devices[] 逐设备渲染（Windows 6 个：内置键盘/触控板 + 外接 HID 键鼠；mac 同理）
+    if(Array.isArray(r.devices) && r.devices.length){
+      r.devices.forEach(function(d){
+        if(d.lockable === false) return;
+        // 内置设备用 builtin（Windows i8042 键鼠共用驱动）；外接用 group（windowLock 按物理设备组锁）；没有 group 用 key
+        var target = d.builtin ? 'builtin' : (d.group || d.key);
+        var nm = (d.kind ? d.kind + ' ' : '') + (d.name || d.key || d.group || '');
+        list.push({ target: target, name: nm, locked: d.locked === true });
+      });
+    } else if(Array.isArray(r.groups) && r.groups.length){
+      // 兜底：只有 groups 的结果
       r.groups.forEach(function(g){
         if(g.lockable === false) return;
         list.push({ target: g.group, name: (g.name || g.group), locked: g.locked === true });
-      });
-    } else if(Array.isArray(r.devices)){
-      r.devices.forEach(function(d){
-        if(d.lockable === false) return;
-        list.push({ target: d.builtin ? 'builtin' : d.key, name: (d.kind ? d.kind + ' ' : '') + (d.name || d.key), locked: d.locked === true });
       });
     }
     return list;
