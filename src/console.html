@@ -229,15 +229,20 @@ body.loading .skel-ctrl{display:block}
 /* ---------- 设备锁 ---------- */
 .lockdev{margin-top:8px; border-top:1px solid #161616; padding-top:8px}
 .lockdev:first-child{margin-top:0; border-top:0; padding-top:0}
-.lockhead{display:flex; align-items:baseline; gap:8px; margin-bottom:4px}
+.lockhead{display:flex; align-items:baseline; gap:8px; margin-bottom:2px}
 .lockname{font-weight:600; color:#d8d8d8; font-size:13px}
 .lockmsg{color:var(--dim); font-size:11px}
-.lockrow{display:flex; align-items:center; gap:8px; padding:4px 0; font-size:12px; color:#bdbdbd}
-.lkdot{width:8px; height:8px; border-radius:50%; flex:none; background:#4a4a4a}
+.lockrow{display:flex; align-items:flex-start; gap:8px; padding:6px 0; font-size:12px; color:#bdbdbd}
+.lkdot{width:8px; height:8px; border-radius:50%; flex:none; background:#4a4a4a; margin-top:5px}
 .lkdot.on{background:#30d158; box-shadow:0 0 6px rgba(48,209,88,.6)}
-.lkname{flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-.lktarget{color:#5f5f5f; font-size:10px; max-width:38%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-.lkbtn{flex:none}
+.lkdot.part{background:#f5b942; box-shadow:0 0 6px rgba(245,185,66,.5)}
+.lkmeta{flex:1; min-width:0}
+.lkname{color:#d8d8d8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.lksub{color:var(--dim); font-size:11px; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.lkst{font-size:10px; margin-left:4px; padding:1px 5px; border-radius:6px; background:#1a1a1a; color:#9a9a9a}
+.lkst.locked{color:#30d158}
+.lkst.partial{color:#f5b942}
+.lkbtn{flex:none; align-self:center}
 .lockempty{color:var(--dim); font-size:12px; padding:2px 0}
 .modal{position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center; padding:16px}
 .modal.hidden{display:none}
@@ -1343,20 +1348,41 @@ output#volv, output#brv{
     var r = x && x.result;
     if(!r || x.code !== 0) return [];
     var list = [];
-    // 优先按 devices[] 逐设备渲染（Windows 6 个：内置键盘/触控板 + 外接 HID 键鼠；mac 同理）
-    if(Array.isArray(r.devices) && r.devices.length){
-      r.devices.forEach(function(d){
-        if(d.lockable === false) return;
-        // 内置设备用 builtin（Windows i8042 键鼠共用驱动）；外接用 group（windowLock 按物理设备组锁）；没有 group 用 key
-        var target = d.builtin ? 'builtin' : (d.group || d.key);
-        var nm = (d.kind ? d.kind + ' ' : '') + (d.name || d.key || d.group || '');
-        list.push({ target: target, name: nm, locked: d.locked === true });
+    if(Array.isArray(r.groups) && r.groups.length){
+      // 按物理设备组（一套键鼠=一个组，如蓝牙键鼠、内置 i8042 键鼠）
+      var byGroup = {};
+      (r.devices || []).forEach(function(d){
+        if(!d.group || d.lockable === false) return;
+        (byGroup[d.group] = byGroup[d.group] || []).push(d);
       });
-    } else if(Array.isArray(r.groups) && r.groups.length){
-      // 兜底：只有 groups 的结果
       r.groups.forEach(function(g){
         if(g.lockable === false) return;
-        list.push({ target: g.group, name: (g.name || g.group), locked: g.locked === true });
+        var members = byGroup[g.group] || [];
+        var mem = members.map(function(d){
+          return (d.kind ? d.kind + ' ' : '') + (d.name || d.key || '');
+        });
+        var anyErr = members.some(function(d){ return d.status && d.status !== 'OK'; });
+        var locked = g.locked === true;
+        var state = locked ? 'locked' : (anyErr ? 'partial' : 'unlocked');
+        list.push({
+          target: g.builtin ? 'builtin' : g.group,
+          name: (g.name || g.group) + (g.builtin ? '（内置）' : ''),
+          members: mem,
+          state: state,
+          locked: locked
+        });
+      });
+    } else if(Array.isArray(r.devices)){
+      // macOS 等无 groups 的结果：逐个可锁设备
+      r.devices.forEach(function(d){
+        if(d.lockable === false) return;
+        list.push({
+          target: d.builtin ? 'builtin' : d.key,
+          name: (d.kind ? d.kind + ' ' : '') + (d.name || d.key || ''),
+          members: [],
+          state: d.locked === true ? 'locked' : 'unlocked',
+          locked: d.locked === true
+        });
       });
     }
     return list;
@@ -1384,11 +1410,16 @@ output#volv, output#brv{
       var entries = lockNormEntries(x);
       if(!entries.length) html += '<div class="lockempty">无可锁设备</div>';
       entries.forEach(function(en){
-        html += '<div class="lockrow">' +
-          '<span class="lkdot ' + (en.locked ? 'on' : 'off') + '"></span>' +
-          '<span class="lkname">' + esc(en.name) + (en.target === 'builtin' || en.target === 'i8042:builtin' ? '（内置）' : '') + '</span>' +
-          '<span class="lktarget">' + esc(en.target) + '</span>' +
-          '<button class="btn mini lkbtn" data-dev="' + esc(d.id) + '" data-target="' + esc(en.target) + '" data-op="' + (en.locked ? 'off' : 'on') + '">' + (en.locked ? '解锁' : '锁') + '</button>' +
+        var stTxt = en.state === 'locked' ? '已锁' : (en.state === 'partial' ? '部分锁定' : '未锁');
+        var dotCls = en.state === 'locked' ? 'on' : (en.state === 'partial' ? 'part' : 'off');
+        html += '<div class="lockrow" title="' + esc(en.target) + '">' +
+          '<span class="lkdot ' + dotCls + '"></span>' +
+          '<div class="lkmeta">' +
+            '<div class="lkname">' + esc(en.name) + ' <span class="lkst ' + en.state + '">' + stTxt + '</span></div>' +
+            (en.members.length ? '<div class="lksub">' + esc(en.members.join(' · ')) + '</div>' : '') +
+          '</div>' +
+          '<button class="btn mini lkbtn" data-dev="' + esc(d.id) + '" data-target="' + esc(en.target) + '" data-op="on">锁</button>' +
+          '<button class="btn mini lkbtn" data-dev="' + esc(d.id) + '" data-target="' + esc(en.target) + '" data-op="off">解锁</button>' +
         '</div>';
       });
       html += '</div>';

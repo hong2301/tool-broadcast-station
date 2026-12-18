@@ -68,14 +68,12 @@ fn main() {
     }
     if f.has("install") {
         let exe = exe_path();
-        let ok = autostart::install(&exe);
-        println!(
-            "{} 开机自启：{}",
-            if ok { "已写入" } else { "失败" },
-            exe
-        );
-        if ok {
-            println!("（自启不带参数，启动后读现有配置 {}）", config::config_path().display());
+        match autostart::install(&exe) {
+            Some(kind) => {
+                println!("已写入 开机自启[{}]：{}", kind, exe);
+                println!("（自启不带参数，启动后读现有配置 {}）", config::config_path().display());
+            }
+            None => println!("失败：写开机自启失败（{}）", exe),
         }
         return;
     }

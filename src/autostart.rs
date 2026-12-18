@@ -1,11 +1,41 @@
 //! 开机自启。自启直接跑 exe 本身（不带参数），启动后读已有配置
 //! `~/.broadcast_station/config.json`，所以 **不需要重新配置**。
 //!
-//! - Windows：HKCU\Software\Microsoft\Windows\CurrentVersion\Run
+//! - Windows：优先计划任务 `broadcast_station`（ONLOGON + 最高权限，免 UAC，需要管理员权限安装）；
+//!   无法创建时回退 HKCU Run
 //! - macOS：~/Library/LaunchAgents/com.broadcast_station.plist + launchctl
 
 #[cfg(target_os = "windows")]
-pub fn install(exe: &str) -> bool {
+pub fn install(exe: &str) -> Option<String> {
+    // 1) 首选：计划任务（最高权限）—— 需要当前进程是管理员
+    let out = std::process::Command::new("schtasks")
+        .args([
+            "/Create",
+            "/TN",
+            "broadcast_station",
+            "/TR",
+            exe,
+            "/SC",
+            "ONLOGON",
+            "/RL",
+            "HIGHEST",
+            "/F",
+        ])
+        .output();
+    if matches!(&out, Ok(o) if o.status.success()) {
+        // 清掉旧的 HKCU Run，避免启动两次
+        let _ = std::process::Command::new("reg")
+            .args([
+                "delete",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                "/v",
+                "broadcast_station",
+                "/f",
+            ])
+            .output();
+        return Some("计划任务 · 最高权限（登录后启动，免 UAC）".into());
+    }
+    // 2) 回退：HKCU Run（当前用户权限；windowLock 提权时仍会弹 UAC）
     let out = std::process::Command::new("reg")
         .args([
             "add",
@@ -19,12 +49,18 @@ pub fn install(exe: &str) -> bool {
             "/f",
         ])
         .output();
-    matches!(out, Ok(o) if o.status.success())
+    if matches!(&out, Ok(o) if o.status.success()) {
+        return Some("HKCU Run · 当前用户权限（管理员运行 --install 可改为计划任务免 UAC）".into());
+    }
+    None
 }
 
 #[cfg(target_os = "windows")]
 pub fn uninstall() -> bool {
-    let out = std::process::Command::new("reg")
+    let task = std::process::Command::new("schtasks")
+        .args(["/Delete", "/TN", "broadcast_station", "/F"])
+        .output();
+    let run = std::process::Command::new("reg")
         .args([
             "delete",
             r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
@@ -33,7 +69,8 @@ pub fn uninstall() -> bool {
             "/f",
         ])
         .output();
-    matches!(out, Ok(o) if o.status.success())
+    matches!(task, Ok(ref o) if o.status.success())
+        || matches!(run, Ok(ref o) if o.status.success())
 }
 
 #[cfg(target_os = "macos")]
@@ -61,7 +98,7 @@ fn bootout(uid: &str) {
 }
 
 #[cfg(target_os = "macos")]
-pub fn install(exe: &str) -> bool {
+pub fn install(exe: &str) -> Option<String> {
     let p = plist_path();
     if let Some(d) = p.parent() {
         let _ = std::fs::create_dir_all(d);
@@ -85,14 +122,18 @@ pub fn install(exe: &str) -> bool {
 "#
     );
     if std::fs::write(&p, body).is_err() {
-        return false;
+        return None;
     }
     let uid = mac_uid();
     bootout(&uid);
     let out = std::process::Command::new("launchctl")
         .args(["bootstrap", &format!("gui/{uid}"), &p.display().to_string()])
         .output();
-    matches!(out, Ok(o) if o.status.success())
+    if matches!(out, Ok(o) if o.status.success()) {
+        Some("LaunchAgent".into())
+    } else {
+        None
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -108,8 +149,8 @@ pub fn uninstall() -> bool {
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-pub fn install(_exe: &str) -> bool {
-    false
+pub fn install(_exe: &str) -> Option<String> {
+    None
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
