@@ -22,10 +22,10 @@
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-html{height:100%}
+html{height:100%; width:100%; overflow:hidden; overscroll-behavior:none}
 html,body{margin:0;padding:0}
 body{
-  height:100vh; height:100dvh; display:flex; flex-direction:column; overflow:hidden;
+  position:fixed; left:0; top:0; width:100%; height:100%; height:100vh; height:100dvh; display:flex; flex-direction:column; overflow:hidden;
   background:var(--bg); color:var(--txt);
   font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
   -webkit-font-smoothing:antialiased;
@@ -115,7 +115,7 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
 }
 .terminner .ph{margin-bottom:8px}
 .cmds{
-  flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch;
+  flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
   position:relative; z-index:1;
   padding:16px;
   padding-left:calc(16px + env(safe-area-inset-left));
@@ -147,7 +147,7 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
 /* ---------- 终端（整块就是一个多选框） ---------- */
 .terminals{
   display:flex; flex-wrap:nowrap; gap:10px;
-  overflow-x:auto; overflow-y:hidden;
+  overflow-x:auto; overflow-y:hidden; overscroll-behavior:contain;
   padding-bottom:6px;
   scrollbar-width:thin; scrollbar-color:#3a3a3a transparent;
 }
@@ -166,7 +166,7 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
 /* 操作日志：限制高度，多了内部滚 */
 .oplog{
   display:flex; flex-direction:column; gap:6px;
-  max-height:30vh; overflow-y:auto; -webkit-overflow-scrolling:touch;
+  max-height:30vh; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
   padding-right:4px; scrollbar-width:thin; scrollbar-color:#333 transparent;
 }
 .oplog::-webkit-scrollbar{width:6px}
@@ -387,10 +387,10 @@ output#volv, output#brv{
 .bbtext{flex:1; width:100%; max-width:1100px; margin:0 auto; min-height:0; resize:none;
   background:var(--bg); border:0; border-radius:0; color:var(--txt); padding:0;
   font-family:inherit; font-size:15px; line-height:1.65; outline:none;
-  overflow-y:auto; -webkit-overflow-scrolling:touch; scrollbar-width:thin; scrollbar-color:#333 transparent;}
+  overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#333 transparent;}
 
 /* ---------- 进度监控 ---------- */
-.pmwrap{flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:16px;
+.pmwrap{flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding:16px;
   padding-left:calc(16px + env(safe-area-inset-left));
   padding-right:calc(16px + env(safe-area-inset-right));
   padding-bottom:calc(16px + env(safe-area-inset-bottom));
@@ -1706,7 +1706,8 @@ output#volv, output#brv{
     var pm = document.getElementById('palmodal');
     if(pm && !pm.classList.contains('hidden')) return true;
     var tag = (t.tagName || '').toUpperCase();
-    if(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return true;
+    // 黑板 textarea 占满整页：允许在它上面左右滑动切模块（纵向滚动/点按不受影响）
+    if(t.id !== 'bbtext' && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON')) return true;
     if(t.isContentEditable) return true;
     for(var el = t; el && el !== document.body; el = el.parentElement){
       if(!el.classList) continue;
