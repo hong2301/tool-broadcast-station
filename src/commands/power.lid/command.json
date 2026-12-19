@@ -1,0 +1,14 @@
+{
+  "desc": "盒盖睡眠控制（仅笔记本）：op=status 查询；on 开启盒盖睡眠（合盖睡眠）；off 关闭盒盖睡眠（合盖不睡眠）",
+  "params": {
+    "op": { "type": "string", "max_len": 8, "required": false, "default": "status" }
+  },
+  "timeout_ms": 20000,
+  "exec": {
+    "windows": [
+      "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+      "-File", "{CMD_DIR}/windows/lid.ps1", "{op}"
+    ],
+    "macos": ["sh", "{CMD_DIR}/macos/lid.sh", "{op}"]
+  }
+}

@@ -65,7 +65,7 @@ button,input{font:inherit}
   font-size:16px; font-weight:400; position:relative; transition:color .15s;
   width:70px; flex:none; text-align:center;
 }
-.tab:hover{color:var(--txt)}
+@media (hover:hover){ .tab:hover{color:var(--txt)} }
 .tab.on{color:#e2e2e2}
 .tab.hidden{display:none}
 .hbtn{
@@ -73,7 +73,7 @@ button,input{font:inherit}
   width:28px; height:28px; padding:0; background:none; border:0; border-radius:8px;
   color:#8f8f8f; cursor:pointer; flex:none; transition:color .15s;
 }
-.hbtn:hover{color:#cfcfcf}
+@media (hover:hover){ .hbtn:hover{color:#cfcfcf} }
 .hbtn svg{width:16px; height:16px; display:block}
 .hbtn.spin svg{animation:hspin .7s linear infinite}
 @keyframes hspin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
@@ -142,7 +142,7 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
   display:flex; flex-direction:column; gap:2px; box-shadow:0 6px 18px rgba(0,0,0,.6)}
 .cmdmi{appearance:none; -webkit-appearance:none; background:none; border:0; color:#cfcfcf;
   font-size:12px; padding:5px 10px; text-align:left; border-radius:6px; cursor:pointer; white-space:nowrap}
-.cmdmi:hover{background:#1c1c1c; color:#fff}
+@media (hover:hover){ .cmdmi:hover{background:#1c1c1c; color:#fff} }
 .ph .hint{font-weight:400; color:var(--dim); font-size:12px; letter-spacing:0}
 
 /* ---------- 终端（整块就是一个多选框） ---------- */
@@ -186,7 +186,7 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
   background:none; border:0; color:#5a5a5a; cursor:pointer;
   transition:color .15s;
 }
-.term-more:hover{color:#8a8a8a}
+@media (hover:hover){ .term-more:hover{color:#8a8a8a} }
 .term-more.hidden{display:none}
 .term-more svg{width:14px; height:14px; display:block; transition:transform .15s}
 .term-more.up svg{transform:rotate(180deg)}
@@ -196,11 +196,11 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
   user-select:none; -webkit-user-select:none; transition:border-color .12s, background .12s, opacity .12s;
   flex:0 0 auto;
 }
-.term:hover{border-color:#3a3a3a}
+@media (hover:hover){ .term:hover{border-color:#3a3a3a} }
 .term:active{transform:scale(.98)}
 .term.sel{border-color:#6a6a6a; background:#171717}
 .term.off{opacity:.45; cursor:not-allowed}
-.term.off:hover{border-color:var(--line)}
+@media (hover:hover){ .term.off:hover{border-color:var(--line)} }
 .term .tname{font-weight:600; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--txt); min-width:0}
 .term .oslogo{display:inline-flex; width:16px; height:16px; flex:none; color:#9a9a9a; margin-left:auto}
 .term.sel .oslogo{color:#d0d0d0}
@@ -243,9 +243,14 @@ body.loading #cmdcols{display:none}
   margin-right:auto; background:var(--panel2); border:1px solid var(--line); border-radius:8px;
   color:#c9c9c9; font-size:12px; cursor:pointer; font-variant-numeric:tabular-nums;
   transition:border-color .12s}
-.lampcur:hover{border-color:#3a3a3a}
+@media (hover:hover){ .lampcur:hover{border-color:#3a3a3a} }
 .lampops .btn.primary{height:32px; padding:0 14px; display:inline-flex; align-items:center}
 .lampdot{width:14px; height:14px; border-radius:4px; box-shadow:0 0 0 1px #333; display:inline-block; flex:none}
+/* ---------- 盒盖睡眠控制 ---------- */
+.lidrow{display:flex; align-items:center; gap:10px; padding:6px 0}
+.lidrow + .lidrow{border-top:1px solid #161616}
+.lidname{font-weight:600; color:#d8d8d8; font-size:13px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.lidops{display:inline-flex; gap:6px; margin-left:auto; flex:none}
 /* ---------- 设备锁 ---------- */
 .lockdev{margin-top:8px; border-top:1px solid #161616; padding-top:8px}
 .lockdev:first-child{margin-top:0; border-top:0; padding-top:0}
@@ -267,7 +272,7 @@ body.loading #cmdcols{display:none}
 .lockempty{color:var(--dim); font-size:12px; padding:6px 0; text-align:center}
 .lockfail{display:inline-flex; align-items:center; gap:4px; background:none; border:0; padding:0; color:#9a9a9a;
   font:inherit; font-size:12px; cursor:pointer; text-decoration:underline; text-underline-offset:2px}
-.lockfail:hover{color:#d8d8d8}
+@media (hover:hover){ .lockfail:hover{color:#d8d8d8} }
 .lockfail:disabled{opacity:.5; cursor:default}
 .lockfail svg{width:12px; height:12px; display:block; flex:none}
 .lockloading{display:flex; align-items:center; justify-content:center; padding:8px 0}
@@ -332,7 +337,7 @@ output#volv, output#brv{
   padding:9px 16px; border-radius:10px; cursor:pointer; white-space:nowrap;
   transition:filter .12s, opacity .12s;
 }
-.btn:hover{filter:brightness(1.15)}
+@media (hover:hover){ .btn:hover{filter:brightness(1.15)} }
 .btn:active{filter:brightness(.9)}
 .btn.primary{background:#1c1c1c; border-color:#3a3a3a; color:#dcdcdc; font-weight:600;
   padding:5px 12px; font-size:13px; border-radius:8px}
@@ -591,6 +596,11 @@ output#volv, output#brv{
       </div>
     </div>
 
+    <div class="panel" data-cmd="lid">
+      <div class="ph"><span>盒盖睡眠控制</span></div>
+      <div class="ctrl"><div id="lidlist"><div class="lockempty">暂无选择终端</div></div></div>
+    </div>
+
     <div class="panel" data-cmd="lock">
       <div class="ph"><span>设备锁</span></div>
       <div class="ctrl"><div id="locklist"></div></div>
@@ -700,6 +710,7 @@ output#volv, output#brv{
     if(a === 'audio.speak') return '播放声音';
     if(a === 'display.brightness') return '亮度';
     if(a === 'display.screens') return '屏幕列表';
+    if(a === 'power.lid') return '盒盖睡眠控制';
     return a;
   }
   function toolLabel(action){
@@ -743,6 +754,7 @@ output#volv, output#brv{
       renderScreens();
       renderLampScreens();
       syncLockUI();
+      syncLidUI();
       renderLog();
       loadAudioPresets();
       return;
@@ -775,6 +787,7 @@ output#volv, output#brv{
     renderScreens();
     renderLampScreens();
     syncLockUI();
+    syncLidUI();
     renderLog();
     saveSelection();
     loadAudioPresets();
@@ -1479,6 +1492,77 @@ output#volv, output#brv{
     var savedCmdOrder = JSON.parse(localStorage.getItem('bs.cmdorder') || 'null');
     if(savedCmdOrder && savedCmdOrder.length) applyCmdOrder(savedCmdOrder);
   }catch(e){}
+
+  // ---------- 盒盖睡眠控制（power.lid，仅笔记本） ----------
+  var lidStatus = {};       // device_id -> invoke result
+  var lidLoading = false;
+  function lidSupported(x){
+    return !!(x && x.result && x.result.supported === true);
+  }
+  function renderLid(){
+    var box = $('lidlist');
+    if(!box) return;
+    var sd = devices.filter(function(d){ return sel.has(d.id) && d.online && hasTool(d, 'power.lid'); });
+    if(!sd.length){ box.innerHTML = '<div class="lockempty">暂无选择终端</div>'; return; }
+    var rows = [], pending = false;
+    sd.forEach(function(d){
+      var x = lidStatus[d.id];
+      if(typeof x === 'undefined'){ pending = true; return; }
+      if(lidSupported(x)) rows.push({ dev: d });
+    });
+    if(!rows.length){
+      box.innerHTML = pending ? '<div class="lockloading"><span class="lkspin"></span></div>'
+        : '<div class="lockempty">暂无选择终端</div>';
+      return;
+    }
+    box.innerHTML = rows.map(function(r){
+      return '<div class="lidrow">' +
+        '<span class="lidname">' + esc(r.dev.name) + '</span>' +
+        '<span class="lidops">' +
+          '<button class="btn mini lidbtn" data-dev="' + esc(r.dev.id) + '" data-op="on">打开</button>' +
+          '<button class="btn mini lidbtn" data-dev="' + esc(r.dev.id) + '" data-op="off">关闭</button>' +
+        '</span></div>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('.lidbtn'), function(b){
+      b.addEventListener('click', function(){
+        if(b.disabled) return;
+        var did = b.getAttribute('data-dev');
+        var op = b.getAttribute('data-op');
+        invoke('power.lid', {op: op}, b, [did], 15000).then(function(j){
+          if(!j || !j.ok) return;
+          (j.results || []).forEach(function(x){
+            if(x && x.device_id && x.result && typeof x.result.supported !== 'undefined'){
+              lidStatus[x.device_id] = x;
+            }
+          });
+          renderLid();
+        });
+      });
+    });
+  }
+  async function loadLidStatus(ids){
+    if(lidLoading || !ids.length) return;
+    lidLoading = true;
+    renderLid();
+    try{
+      var res = await invokeQuiet('power.lid', {op: 'status'}, ids, 8000);
+      res.forEach(function(x){ if(x && x.device_id) lidStatus[x.device_id] = x; });
+      ids.forEach(function(id){
+        if(typeof lidStatus[id] === 'undefined') lidStatus[id] = {code: 3, msg: '读取失败', result: null};
+      });
+    } finally { lidLoading = false; }
+    var more = devices.filter(function(d){
+      return sel.has(d.id) && d.online && hasTool(d, 'power.lid') && typeof lidStatus[d.id] === 'undefined';
+    }).map(function(d){ return d.id; });
+    if(more.length) loadLidStatus(more); else renderLid();
+  }
+  function syncLidUI(){
+    var need = devices.filter(function(d){
+      return sel.has(d.id) && d.online && hasTool(d, 'power.lid') && typeof lidStatus[d.id] === 'undefined';
+    }).map(function(d){ return d.id; });
+    if(need.length && !lidLoading) loadLidStatus(need);
+    else renderLid();
+  }
 
   // ---------- 设备锁（device.lock） ----------
   var lockStatus = {};      // device_id -> {ok, code, msg, result}
