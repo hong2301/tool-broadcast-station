@@ -64,8 +64,8 @@ struct Queued {
     params: Value,
 }
 
-/// 进度监控：只存在内存里的任务卡状态（不落盘、不追踪进程/文件，
-/// 只是接收统一模板日志并解析出最新卡片状态）。重启 hub 即清空。
+/// 进度监控：任务卡状态（持久化到 config_dir/progress.json，hub 重启不丢；
+/// 只接收统一模板日志并解析出最新卡片状态，不追踪进程/文件）。
 #[derive(Clone)]
 struct ProgressTask {
     task: String,
@@ -81,7 +81,7 @@ struct ProgressTask {
     updated_at: u64,
     first_at: u64,
     first_current: Option<f64>,
-    /// 最近日志（仅内存，最多 120 条）
+    /// 最近日志（最多 120 条，随任务一起持久化）
     logs: VecDeque<Value>,
 }
 
@@ -218,7 +218,7 @@ struct Inner {
     device_last: HashMap<String, Value>,
     /// 上一次广播给控制台的在线状态快照（用于避免每次心跳都广播/重渲染）
     last_online: HashMap<String, bool>,
-    /// 进度监控任务状态（仅内存）
+    /// 进度监控任务状态（落盘 progress.json，重启恢复）
     progress: HashMap<String, ProgressTask>,
     progress_order: Vec<String>,
     /// 已在进度监控里删除的任务 id；后续上报忽略（直到 hub 重启）
@@ -237,6 +237,87 @@ fn oplog_path() -> std::path::PathBuf {
 /// 黑板（记事本）文本持久化
 fn blackboard_path() -> std::path::PathBuf {
     crate::config::config_dir().join("blackboard.txt")
+}
+
+/// 进度监控任务卡持久化
+fn progress_path() -> std::path::PathBuf {
+    crate::config::config_dir().join("progress.json")
+}
+
+fn save_progress(inner: &Inner) {
+    let p = progress_path();
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let tasks: Vec<Value> = inner
+        .progress_order
+        .iter()
+        .filter_map(|id| inner.progress.get(id))
+        .map(|t| progress_task_json(t, true))
+        .collect();
+    let v = json!({"version": 1, "tasks": tasks});
+    match serde_json::to_string_pretty(&v) {
+        Ok(s) => {
+            if let Err(e) = std::fs::write(&p, s) {
+                log(&format!("写 progress.json 失败: {e}"));
+            }
+        }
+        Err(e) => log(&format!("序列化 progress.json 失败: {e}")),
+    }
+}
+
+fn load_progress() -> (HashMap<String, ProgressTask>, Vec<String>) {
+    let mut tasks: HashMap<String, ProgressTask> = HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+    let Ok(s) = std::fs::read_to_string(progress_path()) else {
+        return (tasks, order);
+    };
+    let Ok(v) = serde_json::from_str::<Value>(s.trim_start_matches('\u{feff}')) else {
+        return (tasks, order);
+    };
+    let now = now_ms();
+    if let Some(arr) = v.get("tasks").and_then(|x| x.as_array()) {
+        for tv in arr {
+            let Some(id) = tv
+                .get("task")
+                .and_then(|x| x.as_str())
+                .map(|x| x.trim().to_string())
+                .filter(|x| !x.is_empty())
+            else {
+                continue;
+            };
+            if tasks.contains_key(&id) {
+                continue;
+            }
+            let logs: VecDeque<Value> = tv
+                .get("logs")
+                .and_then(|x| x.as_array())
+                .map(|a| {
+                    let start = a.len().saturating_sub(PROGRESS_LOGS_MAX);
+                    a[start..].iter().cloned().collect()
+                })
+                .unwrap_or_default();
+            let t = ProgressTask {
+                task: id.clone(),
+                name: tv.get("name").and_then(|x| x.as_str()).map(|x| x.to_string()),
+                current: tv.get("current").and_then(|x| x.as_f64()),
+                total: tv.get("total").and_then(|x| x.as_f64()),
+                unit: tv.get("unit").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                status: tv.get("status").and_then(|x| x.as_str()).unwrap_or("running").to_string(),
+                note: tv.get("note").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                last_log: tv.get("last_log").and_then(|x| x.as_str()).map(|x| x.to_string()),
+                last_log_at: tv.get("last_log_at").and_then(|x| x.as_str()).map(|x| x.to_string()),
+                started_at: tv.get("started_at").and_then(|x| x.as_u64()).unwrap_or(now),
+                updated_at: tv.get("updated_at").and_then(|x| x.as_u64()).unwrap_or(now),
+                first_at: tv.get("first_at").and_then(|x| x.as_u64()).unwrap_or(now),
+                first_current: tv.get("first_current").and_then(|x| x.as_f64()),
+                logs,
+            };
+            order.push(id.clone());
+            tasks.insert(id, t);
+        }
+    }
+    (tasks, order)
 }
 
 fn load_oplog() -> (HashMap<String, Value>, VecDeque<String>) {
@@ -296,7 +377,16 @@ impl Hub {
     pub fn new(name: &str) -> Arc<Hub> {
         let (last, device_last) = Inner::load_state(&state_path());
         let (records, order) = load_oplog();
-        let inner = Inner { last, device_last, records, order, ..Inner::default() };
+        let (progress, progress_order) = load_progress();
+        let inner = Inner {
+            last,
+            device_last,
+            records,
+            order,
+            progress,
+            progress_order,
+            ..Inner::default()
+        };
         #[cfg(debug_assertions)]
         log("debug 构建：控制台 HTML 从 src/console.html 实时读取（改完刷新即可，不用重编译）");
         Arc::new(Hub {
@@ -549,7 +639,7 @@ impl Hub {
         Reply::Json(200, json!({"ok": true}))
     }
 
-    /// 进度监控：读取当前内存中的任务卡列表
+    /// 进度监控：读取当前任务卡列表（来自持久化状态）
     fn get_progress(&self) -> Reply {
         let inner = self.inner.lock().unwrap();
         let tasks: Vec<Value> = inner
@@ -656,7 +746,9 @@ impl Hub {
                     entry.first_current = None;
                 }
             }
-            progress_task_json(entry, false)
+            let task_json = progress_task_json(entry, false);
+            save_progress(&inner);
+            task_json
         };
         self.broadcast(&json!({"type": "progress", "task": task_json, "log": log_entry}));
     }
@@ -711,7 +803,7 @@ impl Hub {
         Reply::Json(200, json!({"ok": true, "accepted": accepted, "ignored": ignored}))
     }
 
-    /// 进度监控：删除任务卡片（内存移除，并忽略该任务后续上报直到 hub 重启）
+    /// 进度监控：删除任务卡片（从持久化状态移除，并忽略该任务后续上报直到 hub 重启）
     fn delete_progress(&self, req: &Request) -> Reply {
         let v = req.json().unwrap_or(json!({}));
         let task = str_field(&v, "task");
@@ -723,6 +815,7 @@ impl Hub {
             inner.progress.remove(&task);
             inner.progress_order.retain(|x| x != &task);
             inner.progress_dismissed.insert(task.clone());
+            save_progress(&inner);
         }
         self.broadcast(&json!({"type": "progress_remove", "task": task}));
         Reply::Json(200, json!({"ok": true, "task": task}))

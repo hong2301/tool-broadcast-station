@@ -265,6 +265,11 @@ body.loading #cmdcols{display:none}
 .lkstate.unlocked{color:#9a9a9a}
 .lkbtn{flex:none; align-self:center}
 .lockempty{color:var(--dim); font-size:12px; padding:6px 0; text-align:center}
+.lockfail{display:inline-flex; align-items:center; gap:4px; background:none; border:0; padding:0; color:#9a9a9a;
+  font:inherit; font-size:12px; cursor:pointer; text-decoration:underline; text-underline-offset:2px}
+.lockfail:hover{color:#d8d8d8}
+.lockfail:disabled{opacity:.5; cursor:default}
+.lockfail svg{width:12px; height:12px; display:block; flex:none}
 .lockloading{display:flex; align-items:center; justify-content:center; padding:8px 0}
 .lkspin{width:16px; height:16px; border-radius:50%; border:2px solid #222; border-top-color:#8a8a8a; animation:bbspin .8s linear infinite}
 @media (prefers-reduced-motion: reduce){ .lkspin{animation:none} }
@@ -414,7 +419,8 @@ output#volv, output#brv{
 .pmeta{flex:none; font-size:11px; color:var(--dim); white-space:nowrap; font-variant-numeric:tabular-nums; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .pmval{height:26px; line-height:26px; font-size:22px; font-weight:700; color:#e2e2e2; font-variant-numeric:tabular-nums}
 .pmbar{position:relative; height:26px; border-radius:8px; background:#121212; border:1px solid #222; overflow:hidden}
-.pmbar i{position:absolute; left:0; top:0; bottom:0; width:0; background:#2c2c2c; border-radius:7px; transition:width .25s linear}
+.pmbar i{position:absolute; left:0; top:0; bottom:0; width:0; background:#2c2c2c; border-radius:7px 0 0 7px; transition:width .25s linear}
+.pmbar.round i{border-radius:7px}
 .pmbar.done i{background:#1f3a27}
 .pmbar.full i{background:#1f3a55}
 .pmbar .pmbt{position:absolute; inset:0; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:0 9px; font-size:11px; color:#d0d0d0; white-space:nowrap; pointer-events:none; font-variant-numeric:tabular-nums}
@@ -1575,9 +1581,13 @@ output#volv, output#brv{
       var r = x.result || {};
       var headMsg = (r.requires_reboot && r.locked !== false) ? '需重启生效' : '';
       html += '<div class="lockdev"><div class="lockhead"><span class="lockname">' + esc(d.name) + '</span>' + (headMsg ? '<span class="lockmsg">' + headMsg + '</span>' : '') + '</div>';
-      if(x.code !== 0) html += '<div class="lockempty">' + esc(x.msg || '读取失败') + '</div>';
       var entries = lockNormEntries(x);
-      if(!entries.length) html += '<div class="lockempty">当前没有可操作设备</div>';
+      if(x.code !== 0){
+        html += '<div class="lockempty"><button class="lockfail" data-dev="' + esc(d.id) + '">' + esc(x.msg || '读取失败') +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button></div>';
+      } else if(!entries.length){
+        html += '<div class="lockempty">当前没有可操作设备</div>';
+      }
       entries.forEach(function(en){
         var dotCls = en.online ? 'on' : 'off';
         html += '<div class="lockrow" title="' + esc(en.target) + '">' +
@@ -1592,6 +1602,19 @@ output#volv, output#brv{
       html += '</div>';
     });
     box.innerHTML = html;
+    Array.prototype.forEach.call(box.querySelectorAll('.lockfail'), function(b){
+      b.addEventListener('click', function(){
+        if(b.disabled) return;
+        var did = b.getAttribute('data-dev');
+        delete lockStatus[did];
+        renderLockList();
+        var tryStart = function(){
+          if(lockLoading){ setTimeout(tryStart, 120); return; }
+          loadLockStatus([did], true);
+        };
+        tryStart();
+      });
+    });
     Array.prototype.forEach.call(box.querySelectorAll('.lkbtn'), function(b){
       b.addEventListener('click', function(){
         if(b.disabled) return;
@@ -2195,6 +2218,7 @@ output#volv, output#brv{
       els.val.style.display = 'none';
       els.bar.classList.toggle('done', st === 'done');
       els.bar.classList.toggle('full', full);
+      els.bar.classList.toggle('round', pct >= 99.5);
       els.fill.style.width = pct.toFixed(2) + '%';
       var remain = Math.max(0, t.total - cur);
       els.bl.textContent = pmNum(cur) + '/' + pmNum(t.total) + ' | 剩余 ' + pmNum(remain);
