@@ -249,8 +249,13 @@ body.loading #cmdcols{display:none}
 /* ---------- 盒盖睡眠控制 ---------- */
 .lidrow{display:flex; align-items:center; gap:10px; padding:6px 0}
 .lidrow + .lidrow{border-top:1px solid #161616}
+.lidmeta{flex:1; min-width:0; display:flex; align-items:center; gap:5px}
 .lidname{font-weight:600; color:#d8d8d8; font-size:13px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.lidops{display:inline-flex; gap:6px; margin-left:auto; flex:none}
+.lidstate{flex:none; display:inline-flex; align-items:center; color:#9a9a9a}
+.lidops{display:inline-flex; gap:6px; flex:none}
+.lidbtn{display:inline-flex; align-items:center; gap:4px}
+.lidicn{width:12px; height:12px; display:block; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+.lidwait{width:12px; height:12px; margin-left:2px}
 /* ---------- 设备锁 ---------- */
 .lockdev{margin-top:8px; border-top:1px solid #161616; padding-top:8px}
 .lockdev:first-child{margin-top:0; border-top:0; padding-top:0}
@@ -1039,6 +1044,16 @@ output#volv, output#brv{
     var i = history.findIndex(function(x){ return x.command_id === r.command_id; });
     if(i >= 0) history[i] = r; else history.unshift(r);
     if(history.length > 100) history.length = 100;
+    if(r && r.action === 'power.lid'){
+      var ch = false;
+      (r.results || []).forEach(function(x){
+        if(x && x.device_id && x.result && typeof x.result.supported !== 'undefined'){
+          lidStatus[x.device_id] = x;
+          ch = true;
+        }
+      });
+      if(ch) renderLid();
+    }
     renderLog();
   }
 
@@ -1496,8 +1511,29 @@ output#volv, output#brv{
   // ---------- 盒盖睡眠控制（power.lid，仅笔记本） ----------
   var lidStatus = {};       // device_id -> invoke result
   var lidLoading = false;
+  var lidWaiting = {};      // device_id -> { want: 'on'|'off' } 等待 Terminal 授权
   function lidSupported(x){
     return !!(x && x.result && x.result.supported === true);
+  }
+  function lidIsOn(x){
+    var r = x && x.result;
+    if(!r) return false;
+    if(typeof r.no_sleep === 'boolean') return r.no_sleep;
+    if(typeof r.sleep_disabled === 'number') return r.sleep_disabled === 1;
+    if(typeof r.keep_awake === 'boolean') return r.keep_awake;
+    return r.lid_sleep === false;
+  }
+  var LID_ICON = {
+    on: '<rect x="2.5" y="7" width="19" height="10" rx="5"/><circle cx="16.5" cy="12" r="2.2"/>',
+    off: '<rect x="2.5" y="7" width="19" height="10" rx="5"/><circle cx="7.5" cy="12" r="2.2"/>'
+  };
+  function lidStateIcon(x){
+    var r = (x && x.result) || {};
+    var on = lidIsOn(x);
+    var st = on ? 'on' : 'off';
+    var mixed = (typeof r.ac === 'number' && typeof r.dc === 'number' && r.ac !== r.dc);
+    var title = on ? '盒盖不睡眠（已打开）' : (mixed ? 'AC/DC 设置不一致' : '盒盖正常睡眠（已关闭）');
+    return '<span class="lidstate lidst ' + st + '" title="' + title + '"><svg class="lkic" viewBox="0 0 24 24">' + LID_ICON[st] + '</svg></span>';
   }
   function renderLid(){
     var box = $('lidlist');
@@ -1508,7 +1544,7 @@ output#volv, output#brv{
     sd.forEach(function(d){
       var x = lidStatus[d.id];
       if(typeof x === 'undefined'){ pending = true; return; }
-      if(lidSupported(x)) rows.push({ dev: d });
+      if(lidSupported(x)) rows.push({ dev: d, st: x });
     });
     if(!rows.length){
       box.innerHTML = pending ? '<div class="lockloading"><span class="lkspin"></span></div>'
@@ -1516,11 +1552,14 @@ output#volv, output#brv{
       return;
     }
     box.innerHTML = rows.map(function(r){
+      var waiting = !!lidWaiting[r.dev.id];
+      var dis = waiting ? ' disabled' : '';
       return '<div class="lidrow">' +
-        '<span class="lidname">' + esc(r.dev.name) + '</span>' +
+        '<span class="lidmeta"><span class="lidname">' + esc(r.dev.name) + '</span>' + lidStateIcon(r.st) +
+          (waiting ? '<span class="lkspin lidwait"></span>' : '') + '</span>' +
         '<span class="lidops">' +
-          '<button class="btn mini lidbtn" data-dev="' + esc(r.dev.id) + '" data-op="on">打开</button>' +
-          '<button class="btn mini lidbtn" data-dev="' + esc(r.dev.id) + '" data-op="off">关闭</button>' +
+          '<button class="btn mini lidbtn"' + dis + ' data-dev="' + esc(r.dev.id) + '" data-op="on"><svg class="lidicn" viewBox="0 0 24 24">' + LID_ICON.on + '</svg>打开</button>' +
+          '<button class="btn mini lidbtn"' + dis + ' data-dev="' + esc(r.dev.id) + '" data-op="off"><svg class="lidicn" viewBox="0 0 24 24">' + LID_ICON.off + '</svg>关闭</button>' +
         '</span></div>';
     }).join('');
     Array.prototype.forEach.call(box.querySelectorAll('.lidbtn'), function(b){
@@ -1528,17 +1567,50 @@ output#volv, output#brv{
         if(b.disabled) return;
         var did = b.getAttribute('data-dev');
         var op = b.getAttribute('data-op');
-        invoke('power.lid', {op: op}, b, [did], 15000).then(function(j){
-          if(!j || !j.ok) return;
+        lidWaiting[did] = { want: op };
+        invoke('power.lid', {op: op}, b, [did], 25000).then(function(j){
+          if(!j || !j.ok){ delete lidWaiting[did]; renderLid(); return; }
+          var pending = false;
           (j.results || []).forEach(function(x){
-            if(x && x.device_id && x.result && typeof x.result.supported !== 'undefined'){
+            if(!x || !x.device_id) return;
+            if(x.result && x.result.pending === true){
+              pending = true;
+            } else if(x.result && typeof x.result.supported !== 'undefined'){
               lidStatus[x.device_id] = x;
+              delete lidWaiting[x.device_id];
             }
           });
           renderLid();
+          if(pending){
+            toast('请在 turtle 的 Terminal 窗口输入密码');
+            pollLidStatus(did, op, Date.now() + 45000);
+          }
         });
       });
     });
+  }
+  async function pollLidStatus(did, op, deadline){
+    if(!lidWaiting[did]) return;
+    try{
+      var res = await invokeQuiet('power.lid', {op: 'status'}, [did], 6000);
+      var x = (res || []).filter(function(y){ return y && y.device_id === did; })[0];
+      if(x && x.result && typeof x.result.supported !== 'undefined') lidStatus[did] = x;
+      var x0 = lidStatus[did];
+      if(x0 && x0.result && x0.result.supported === true && lidIsOn(x0) === (op === 'on')){
+        delete lidWaiting[did];
+        renderLid();
+        toast('已生效');
+        return;
+      }
+    }catch(e){}
+    if(!lidWaiting[did]) return;
+    if(Date.now() < deadline){
+      setTimeout(function(){ pollLidStatus(did, op, deadline); }, 1200);
+    } else {
+      delete lidWaiting[did];
+      renderLid();
+      toast('未完成授权：可重试或配置 pmset 免密 sudo');
+    }
   }
   async function loadLidStatus(ids){
     if(lidLoading || !ids.length) return;

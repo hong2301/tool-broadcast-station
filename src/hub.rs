@@ -1000,7 +1000,7 @@ impl Hub {
             return Reply::Json(400, json!({"ok": false, "error": "missing action"}));
         }
         let params = v.get("params").cloned().unwrap_or(json!({}));
-        let wait_ms = v.get("wait_ms").and_then(|x| x.as_u64()).unwrap_or(3000).min(15_000);
+        let wait_ms = v.get("wait_ms").and_then(|x| x.as_u64()).unwrap_or(3000).min(30_000);
         let targets = v.get("targets").cloned().unwrap_or(json!("all"));
         let cmd_id = gen_id(16);
         let now = now_ms();

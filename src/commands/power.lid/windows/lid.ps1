@@ -1,8 +1,8 @@
 param([string]$Op = "status")
 # Lid sleep control (laptops only).
 # op=status : query current AC/DC LIDACTION values
-# op=on     : lid close -> Sleep (LIDACTION = 1)
-# op=off    : lid close -> Do nothing (LIDACTION = 0, keep awake)
+# op=on     : open -> lid close does nothing (LIDACTION = 0, no sleep on lid close)
+# op=off    : close -> lid close does Sleep (LIDACTION = 1, normal lid sleep)
 # Output unified JSON {"code":0,"msg":"ok","result":{...}}
 $ErrorActionPreference = 'Stop'
 function OutJ($o) { Write-Output ($o | ConvertTo-Json -Depth 8 -Compress) }
@@ -22,6 +22,7 @@ function Read-Lid {
 function Make-Status($v, [string]$op) {
     return @{
         supported   = $true
+        no_sleep    = (($v.ac -eq 0) -and ($v.dc -eq 0))
         lid_sleep   = (($v.ac -eq 1) -and ($v.dc -eq 1))
         keep_awake  = (($v.ac -eq 0) -and ($v.dc -eq 0))
         ac          = $v.ac
@@ -45,7 +46,7 @@ try {
         exit 0
     }
 
-    $want = if ($Op -eq 'on') { 1 } else { 0 }
+    $want = if ($Op -eq 'on') { 0 } else { 1 }
     if ($cur.ac -ne $want -or $cur.dc -ne $want) {
         $null = & powercfg /setacvalueindex SCHEME_CURRENT $SUB $SET $want 2>&1
         $rc1 = $LASTEXITCODE
