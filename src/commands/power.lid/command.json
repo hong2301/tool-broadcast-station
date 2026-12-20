@@ -1,5 +1,5 @@
 {
-  "desc": "盒盖睡眠控制（仅笔记本）：op=status 查询；on 打开（盒盖不睡眠）；off 关闭（盒盖正常睡眠）",
+  "desc": "盒盖睡眠（仅笔记本）：op=status 查询；on 打开（盒盖不睡眠）；off 关闭（盒盖正常睡眠）",
   "params": {
     "op": { "type": "string", "max_len": 8, "required": false, "default": "status" }
   },
