@@ -68,6 +68,8 @@ button,input{font:inherit}
 @media (hover:hover){ .tab:hover{color:var(--txt)} }
 .tab.on{color:#e2e2e2}
 .tab.hidden{display:none}
+.tab-ico{display:none; width:20px; height:20px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
+.tab-txt{display:inline}
 .hbtn{
   margin-left:auto; display:inline-flex; align-items:center; justify-content:center;
   width:28px; height:28px; padding:0; background:none; border:0; border-radius:8px;
@@ -409,10 +411,8 @@ output#volv, output#brv{
   overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#333 transparent;}
 
 /* ---------- 进度监控 ---------- */
-.pmwrap{flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding:16px;
-  padding-left:calc(16px + env(safe-area-inset-left));
-  padding-right:calc(16px + env(safe-area-inset-right));
-  padding-bottom:calc(16px + env(safe-area-inset-bottom));
+.pmwrap{flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding:12px;
+  padding-bottom:calc(12px + env(safe-area-inset-bottom));
   scrollbar-width:thin; scrollbar-color:#333 transparent}
 .pmwrap::-webkit-scrollbar{width:6px}
 .pmwrap::-webkit-scrollbar-thumb{background:#333; border-radius:3px}
@@ -506,6 +506,98 @@ output#volv, output#brv{
   .row{gap:8px}
   .btn{padding:11px 18px}
 }
+
+/* ---------- 横屏布局：侧栏 + 终端固定窄列 + 两列命令模块 ---------- */
+@media (orientation: landscape){
+  body{flex-direction:row}
+  main.body{min-width:0}
+  .top{
+    flex:none; width:calc(56px + env(safe-area-inset-left)); height:100%;
+    flex-direction:column; align-items:center; gap:10px;
+    padding:10px 6px;
+    padding-top:calc(10px + env(safe-area-inset-top));
+    padding-left:calc(6px + env(safe-area-inset-left));
+    padding-bottom:8px;
+    padding-right:6px;
+    border-bottom:0; border-right:1px solid var(--line);
+    position:relative; top:auto; z-index:10; overflow:hidden;
+  }
+  .brand{flex:none}
+  .logo{width:30px; height:30px}
+  .tabs{
+    flex:1 1 auto; width:100%; min-height:0;
+    flex-direction:column; align-items:center; gap:8px;
+    overflow:visible; padding:0;
+  }
+  .tab{
+    display:flex; align-items:center; justify-content:center;
+    width:42px; height:42px; padding:0; font-size:0; border-radius:10px;
+    flex:none;
+  }
+  .tab-ico{display:block}
+  .tab-txt{display:none}
+  .tab.on{color:#fff; background:#161616}
+  .tab-ind{display:none}
+  .hbtn{margin:auto 0 0; width:38px; height:38px}
+  .hbtn svg{width:18px; height:18px}
+
+  #mod-console{flex-direction:row; min-width:0}
+  #mod-console .termbar{
+    flex:none; width:158px; height:100%; min-height:0;
+    overflow:hidden; overscroll-behavior:contain;
+    padding:12px;
+  }
+  #mod-console .terminner{
+    max-width:none; width:100%; height:100%; margin:0; padding:10px;
+    display:flex; flex-direction:column; overflow:hidden;
+    transform:none !important; box-shadow:none !important; will-change:auto;
+  }
+  #mod-console .terminner .ph{flex:none; flex-wrap:wrap; gap:6px; margin-bottom:8px; font-size:14px}
+  #mod-console .termbody{flex:1 1 auto; min-height:0; display:flex; flex-direction:column}
+  #mod-console .terminals,
+  #mod-console .terminals.grid2{
+    flex:none;
+    display:flex; flex-direction:column; flex-wrap:nowrap; align-items:stretch;
+    gap:8px; overflow-x:hidden; overflow-y:visible; padding-bottom:0;
+  }
+  #mod-console .terminals.grid2 .term{width:100%; min-width:0}
+  #mod-console .skel-term{width:100%; height:36px}
+  #mod-console .term{padding:8px 10px; gap:7px; width:100%; min-width:0}
+  #mod-console .term .tname{font-size:13px}
+  #mod-console .term .oslogo{width:14px; height:14px}
+  #mod-console .term-expand,
+  #mod-console .term-expand.hidden{
+    display:flex !important; flex-direction:column;
+    flex:1 1 auto; min-height:0; margin-top:10px;
+  }
+  #mod-console .oplog{flex:1 1 auto; min-height:0; max-height:none; padding-bottom:calc(4px + env(safe-area-inset-bottom))}
+  #mod-console .term-more{display:none !important}
+
+  #mod-console .cmds{
+    flex:1 1 auto; min-width:0; min-height:0; height:100%;
+    padding:12px 12px 12px 0;
+    padding-bottom:calc(12px + env(safe-area-inset-bottom));
+  }
+  #mod-console .cols{max-width:none; margin:0; width:100%}
+  #mod-console .ops{flex-direction:row; align-items:flex-start; gap:12px; width:100%}
+  #mod-console .opcol{flex:1 1 0; min-width:0; display:flex; flex-direction:column; gap:12px}
+  #mod-console .opcol:nth-child(2) > .panel:first-child{border-top-right-radius:30px}
+  #mod-console .panel{padding:12px; min-width:0}
+  #mod-console .ph{font-size:15px}
+  #mod-console .row{flex-wrap:wrap}
+  #mod-console input[type=range]{min-width:0}
+  .btn{padding:7px 12px}
+  .btn.mini{padding:2px 8px}
+  .btn.primary{padding:5px 12px}
+
+  .bbwrap,.pmwrap{
+    padding:12px;
+    padding-bottom:calc(12px + env(safe-area-inset-bottom));
+  }
+  .bbtext{max-width:none; margin:0}
+  .pmgrid{max-width:none}
+  #mod-progress .pmgrid > .pmcard:first-child{border-top-right-radius:30px}
+}
 </style>
 </head>
 <body class="loading">
@@ -517,9 +609,9 @@ output#volv, output#brv{
     <img class="logo" src="/logo.svg" alt="" aria-hidden="true">
   </div>
   <nav class="tabs" id="tabs">
-    <button class="tab on" data-mod="console">中控台</button>
-    <button class="tab hidden" data-mod="progress">进度监控</button>
-    <button class="tab" data-mod="blackboard">黑板</button>
+    <button class="tab on" data-mod="console"><svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg><span class="tab-txt">中控台</span></button>
+    <button class="tab hidden" data-mod="progress"><svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="20" x2="6" y2="14"/><line x1="12" y1="20" x2="12" y2="8"/><line x1="18" y1="20" x2="18" y2="4"/></svg><span class="tab-txt">进度监控</span></button>
+    <button class="tab" data-mod="blackboard"><svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg><span class="tab-txt">黑板</span></button>
     <span class="tab-ind" id="tabind" aria-hidden="true"></span>
   </nav>
   <button id="refreshbtn" class="hbtn" aria-label="刷新" title="刷新">
@@ -1178,14 +1270,16 @@ output#volv, output#brv{
   // 预设音频按钮：从数据读取（audio.presets 列 audio.play/presets 目录），不写死名字/顺序
   var audioPresets = null;
   var audioPresetsLoading = false;
+  var audioPresetsReady = false;
   var audioPresetsKey = null;
   async function loadAudioPresets(){
     var able = devices.filter(function(d){ return d.online && hasTool(d, 'audio.presets'); }).map(function(d){ return d.id; });
     if(!able.length){
       if(audioPresets !== null){ audioPresets = null; renderPresets(); }
+      audioPresetsReady = true;
       return;
     }
-    if(audioPresets){ renderPresets(); return; }
+    if(audioPresets){ audioPresetsReady = true; renderPresets(); return; }
     if(audioPresetsLoading) return;
     audioPresetsLoading = true;
     try{
@@ -1193,7 +1287,7 @@ output#volv, output#brv{
       var got = null;
       res.forEach(function(x){ if(!got && x.ok && x.result && Array.isArray(x.result.presets)) got = x.result.presets; });
       audioPresets = got || [];
-    } finally { audioPresetsLoading = false; }
+    } finally { audioPresetsLoading = false; audioPresetsReady = true; }
     renderPresets();
   }
   function renderPresets(){
@@ -1477,7 +1571,49 @@ output#volv, output#brv{
   // ---------- 命令卡片排序（点标题 → 移到最顶/移到最末，localStorage 记住） ----------
   var cmdMenu = null;
   function cmdPanels(){
-    return Array.prototype.slice.call(document.querySelectorAll('#cmds .ops > .panel'));
+    var ops = document.querySelector('#cmds .ops');
+    if(!ops) return [];
+    var cols = Array.prototype.filter.call(ops.children, function(c){ return c.classList && c.classList.contains('opcol'); });
+    if(cols.length >= 2){
+      var lists = cols.map(function(c){
+        return Array.prototype.filter.call(c.children, function(p){ return p.classList && p.classList.contains('panel'); });
+      });
+      var out = [];
+      var max = Math.max.apply(null, lists.map(function(a){ return a.length; }).concat(0));
+      for(var i = 0; i < max; i++){
+        lists.forEach(function(arr){ if(arr[i]) out.push(arr[i]); });
+      }
+      return out;
+    }
+    return Array.prototype.filter.call(ops.children, function(p){ return p.classList && p.classList.contains('panel'); });
+  }
+  function layoutCmdColumns(){
+    var ops = document.querySelector('#cmds .ops');
+    if(!ops) return;
+    var land = false;
+    try{ land = window.matchMedia('(orientation: landscape)').matches; }
+    catch(e){ land = window.innerWidth > window.innerHeight; }
+    var hasCols = !!Array.prototype.filter.call(ops.children, function(c){ return c.classList && c.classList.contains('opcol'); }).length;
+    if(land && !hasCols){
+      var panels = Array.prototype.filter.call(ops.children, function(p){ return p.classList && p.classList.contains('panel'); });
+      var c0 = document.createElement('div'); c0.className = 'opcol';
+      var c1 = document.createElement('div'); c1.className = 'opcol';
+      ops.innerHTML = '';
+      ops.appendChild(c0); ops.appendChild(c1);
+      panels.forEach(function(p, i){ (i % 2 === 0 ? c0 : c1).appendChild(p); });
+    } else if(!land && hasCols){
+      var cols = Array.prototype.filter.call(ops.children, function(c){ return c.classList && c.classList.contains('opcol'); });
+      var lists = cols.map(function(c){
+        return Array.prototype.filter.call(c.children, function(p){ return p.classList && p.classList.contains('panel'); });
+      });
+      var frag = document.createDocumentFragment();
+      var max = Math.max.apply(null, lists.map(function(a){ return a.length; }).concat(0));
+      for(var i = 0; i < max; i++){
+        lists.forEach(function(arr){ if(arr[i]) frag.appendChild(arr[i]); });
+      }
+      ops.innerHTML = '';
+      ops.appendChild(frag);
+    }
   }
   function closeCmdMenu(){
     if(cmdMenu && cmdMenu.parentNode) cmdMenu.parentNode.removeChild(cmdMenu);
@@ -1522,7 +1658,7 @@ output#volv, output#brv{
       });
     });
   }
-  Array.prototype.forEach.call(document.querySelectorAll('#cmds .ops > .panel > .ph'), function(ph){
+  Array.prototype.forEach.call(document.querySelectorAll('#cmds .ops .panel > .ph'), function(ph){
     ph.classList.add('clickable');
     ph.addEventListener('click', function(e){
       if(e.target && e.target.closest && e.target.closest('button')) return;
@@ -1548,6 +1684,20 @@ output#volv, output#brv{
     var savedCmdOrder = JSON.parse(localStorage.getItem('bs.cmdorder') || 'null');
     if(savedCmdOrder && savedCmdOrder.length) applyCmdOrder(savedCmdOrder);
   }catch(e){}
+  layoutCmdColumns();
+  (function(){
+    var mq = null;
+    try{ mq = window.matchMedia ? window.matchMedia('(orientation: landscape)') : null; }catch(e){}
+    if(mq){
+      if(mq.addEventListener) mq.addEventListener('change', layoutCmdColumns);
+      else if(mq.addListener) mq.addListener(layoutCmdColumns);
+    }
+    var t = 0;
+    window.addEventListener('resize', function(){
+      clearTimeout(t);
+      t = setTimeout(layoutCmdColumns, 80);
+    });
+  })();
 
   // ---------- 盒盖睡眠（power.lid，仅笔记本） ----------
   var lidStatus = {};       // device_id -> invoke result
@@ -2206,7 +2356,7 @@ output#volv, output#brv{
   // ---------- 黑板（记事本，hub 持久化 + SSE 同步） ----------
   var bbEl = document.getElementById('bbtext');
   var bbLoadingEl = document.getElementById('bbloading');
-  var bbTimer = null, bbLastSent = null, bbDirty = false, bbInFlight = false, bbLoaded = false;
+  var bbTimer = null, bbLastSent = null, bbDirty = false, bbInFlight = false, bbLoaded = false, bbReady = false;
   function bbSetLoading(on){
     if(!bbLoadingEl) return;
     bbLoadingEl.classList.toggle('hidden', !on);
@@ -2279,11 +2429,12 @@ output#volv, output#brv{
     }).catch(function(){}).then(function(){
       bbInFlight = false;
       if(!silent) bbSetLoading(false);
+      bbReady = true;
     });
   }
 
-  // ---------- 进度监控（内存态；API 推送统一日志行） ----------
-  var progressTasks = {}, progressOrder = [];
+  // ---------- 进度监控（持久化；API 推送统一日志行） ----------
+  var progressTasks = {}, progressOrder = [], progressReady = false;
   function pmNum(n){
     if(n === null || typeof n === 'undefined' || !isFinite(n)) return '';
     return Math.abs(n - Math.round(n)) < 1e-9 ? String(Math.round(n)) : String(Math.round(n * 100) / 100);
@@ -2729,7 +2880,7 @@ output#volv, output#brv{
   function loadProgress(){
     return fetch('/api/progress').then(function(r){ return r.json(); }).then(function(j){
       if(j && j.ok) applyProgressSnapshot(j.tasks || []);
-    }).catch(function(){});
+    }).catch(function(){}).then(function(){ progressReady = true; });
   }
 
   // ---------- 初始加载 ----------
@@ -2765,49 +2916,89 @@ output#volv, output#brv{
       if(j && j.name) document.title = '广播站 · ' + j.name;
     }catch(e){}
   }
-  // 开屏动效：JS 按函数计算 scale（指数加速），确保首帧可见 + 缩小段完整
+  // 开屏动效：先静止等待当前模块全部卡片/内容加载完成（最久 5s），再播放缩放动画
+  var splashRelease = function(){};
+  var splashStarted = false;
   (function(){
     var s = document.getElementById('splash');
     if(!s) return;
     var logo = s.querySelector('.splash-logo');
     var rm = false;
     try{ rm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){}
-    if(rm){
-      setTimeout(function(){ if(s && s.parentNode) s.parentNode.removeChild(s); }, 150);
-      return;
-    }
-    var HOLD = 180, SHRINK = 320, GROW = 760, TOTAL = HOLD + SHRINK + GROW;
-    var MIN_SCALE = 0.8, MAX_SCALE = 32, K = 5.5, EXP_POW = 3.5, denom = Math.exp(K) - 1;
-    var t0 = 0;
-    function frame(now){
-      if(!t0) t0 = now;
-      var t = now - t0;
-      var sc;
-      if(t < HOLD){
-        sc = 1;
-      } else if(t < HOLD + SHRINK){
-        var p = (t - HOLD) / SHRINK;
-        var e = p * p * (3 - 2 * p);
-        sc = 1 + (MIN_SCALE - 1) * e;
-      } else {
-        var u = Math.min(1, (t - HOLD - SHRINK) / GROW);
-        var ex = (Math.exp(K * Math.pow(u, EXP_POW)) - 1) / denom;   // 高次幂指数曲线：长期蛰伏，最后瞬间爆发
-        sc = MIN_SCALE + (MAX_SCALE - MIN_SCALE) * ex;
+    var started = false, released = false;
+    function startAnim(){
+      if(started) return;
+      started = true;
+      if(rm){
+        setTimeout(function(){ if(s && s.parentNode) s.parentNode.removeChild(s); }, 150);
+        return;
       }
-      if(logo) logo.style.transform = 'scale(' + sc.toFixed(4) + ')';
-      var rem = TOTAL - t;
-      var sOp = rem < 220 ? Math.max(0, rem / 220) : 1;
-      var lOp = rem < 150 ? Math.max(0, rem / 150) : 1;
-      s.style.opacity = sOp.toFixed(3);
-      if(logo) logo.style.opacity = lOp.toFixed(3);
-      if(t < TOTAL){
-        requestAnimationFrame(frame);
-      } else if(s && s.parentNode){
-        s.parentNode.removeChild(s);
+      var HOLD = 180, SHRINK = 320, GROW = 760, TOTAL = HOLD + SHRINK + GROW;
+      var MIN_SCALE = 0.8, MAX_SCALE = 32, K = 5.5, EXP_POW = 3.5, denom = Math.exp(K) - 1;
+      var t0 = 0;
+      function frame(now){
+        if(!t0) t0 = now;
+        var t = now - t0;
+        var sc;
+        if(t < HOLD){
+          sc = 1;
+        } else if(t < HOLD + SHRINK){
+          var p = (t - HOLD) / SHRINK;
+          var e = p * p * (3 - 2 * p);
+          sc = 1 + (MIN_SCALE - 1) * e;
+        } else {
+          var u = Math.min(1, (t - HOLD - SHRINK) / GROW);
+          var ex = (Math.exp(K * Math.pow(u, EXP_POW)) - 1) / denom;   // 高次幂指数曲线：长期蛰伏，最后瞬间爆发
+          sc = MIN_SCALE + (MAX_SCALE - MIN_SCALE) * ex;
+        }
+        if(logo) logo.style.transform = 'scale(' + sc.toFixed(4) + ')';
+        var rem = TOTAL - t;
+        var sOp = rem < 220 ? Math.max(0, rem / 220) : 1;
+        var lOp = rem < 150 ? Math.max(0, rem / 150) : 1;
+        s.style.opacity = sOp.toFixed(3);
+        if(logo) logo.style.opacity = lOp.toFixed(3);
+        if(t < TOTAL){
+          requestAnimationFrame(frame);
+        } else if(s && s.parentNode){
+          s.parentNode.removeChild(s);
+        }
       }
+      requestAnimationFrame(frame);
     }
-    requestAnimationFrame(frame);
+    splashRelease = function(){
+      if(released) return;
+      released = true;
+      splashStarted = true;
+      startAnim();
+    };
+    // 最久停留 5 秒；到时即使还没加载完也开始播放
+    setTimeout(splashRelease, 5000);
   })();
+  function consoleCardsReady(){
+    if(screensLoading || !screensReady) return false;
+    if(audioPresetsLoading || !audioPresetsReady) return false;
+    if(lockLoading || lidLoading || rdLoading || dfLoading) return false;
+    for(var i = 0; i < devices.length; i++){
+      var d = devices[i];
+      if(!sel.has(d.id)) continue;
+      if(hasTool(d, 'device.lock') && typeof lockStatus[d.id] === 'undefined') return false;
+      if(hasTool(d, 'power.lid') && typeof lidStatus[d.id] === 'undefined') return false;
+      if(hasTool(d, 'rustdesk') && typeof rdStatus[d.id] === 'undefined') return false;
+      if(hasTool(d, 'deskflow') && typeof dfStatus[d.id] === 'undefined') return false;
+    }
+    return true;
+  }
+  function splashModuleReady(){
+    if(curMod === 'console') return consoleCardsReady();
+    if(curMod === 'progress') return progressReady;
+    if(curMod === 'blackboard') return bbReady;
+    return true;
+  }
+  function waitSplashContent(){
+    if(splashStarted) return;
+    if(splashModuleReady()){ splashRelease(); return; }
+    setTimeout(waitSplashContent, 60);
+  }
   async function boot(){
     loadBlackboard();
     loadStatus();
@@ -2830,6 +3021,7 @@ output#volv, output#brv{
     if(stOk){ applyState(stLast, stDl, true); } else { renderDevices(); }
     lastSavedSel = selKey();
     document.body.classList.remove('loading');
+    waitSplashContent();
   }
 
   var es = new EventSource('/api/events');
