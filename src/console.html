@@ -900,6 +900,7 @@ output#volv, output#brv{
         for(var i = 0; i < devices.length; i++){ if(devices[i].id === id){ dev = devices[i]; break; } }
         if(!dev || !dev.online){ toast('终端已离线，不能选中'); return; }
         if(sel.has(id)) sel.delete(id); else sel.add(id);
+        clearDevStatus(id);
         renderDevices();
       });
     });
@@ -1513,12 +1514,29 @@ output#volv, output#brv{
       });
     });
   }
+  // 取消/重新选中终端时清掉该设备的状态缓存，保证重新实际请求一次
+  function clearDevStatus(id){
+    delete lockStatus[id];
+    delete lidStatus[id];
+    delete rdStatus[id];
+    delete dfStatus[id];
+    delete lidWaiting[id];
+  }
+  function clearAllDevStatus(){
+    Object.keys(lockStatus).forEach(function(k){ delete lockStatus[k]; });
+    Object.keys(lidStatus).forEach(function(k){ delete lidStatus[k]; });
+    Object.keys(rdStatus).forEach(function(k){ delete rdStatus[k]; });
+    Object.keys(dfStatus).forEach(function(k){ delete dfStatus[k]; });
+    Object.keys(lidWaiting).forEach(function(k){ delete lidWaiting[k]; });
+  }
   $('selall').addEventListener('click', function(){
     devices.forEach(function(d){ sel.add(d.id); });
+    clearAllDevStatus();
     renderDevices();
   });
   $('selnone').addEventListener('click', function(){
     sel.clear();
+    clearAllDevStatus();
     renderDevices();
   });
   // 展开/折叠、窗口宽度变化时，终端块位置与宽度平滑过渡（FLIP）
@@ -1575,24 +1593,89 @@ output#volv, output#brv{
     });
   });
 
-  // ---------- 命令卡片排序（点标题 → 移到最顶/移到最末，localStorage 记住） ----------
+  // ---------- 命令卡片排序（竖屏/横屏布局独立；标题菜单移动） ----------
   var cmdMenu = null;
-  function cmdPanels(){
+  var CMD_ORDER_KEY = 'bs.cmdorder';
+  var CMD_LAND_KEY = 'bs.cmdorder.land';
+  var cmdDomKeys = [];
+  var cmdPortraitOrder = [];
+  var cmdLandLeft = [];
+  var cmdLandRight = [];
+  var cmdLayoutMode = null;
+  function uniqValid(keys, valid){
+    var out = [], seen = {};
+    (keys || []).forEach(function(k){
+      if(k && valid[k] && !seen[k]){ seen[k] = true; out.push(k); }
+    });
+    return out;
+  }
+  function initCmdState(){
     var ops = document.querySelector('#cmds .ops');
-    if(!ops) return [];
-    var cols = Array.prototype.filter.call(ops.children, function(c){ return c.classList && c.classList.contains('opcol'); });
-    if(cols.length >= 2){
-      var lists = cols.map(function(c){
-        return Array.prototype.filter.call(c.children, function(p){ return p.classList && p.classList.contains('panel'); });
-      });
-      var out = [];
-      var max = Math.max.apply(null, lists.map(function(a){ return a.length; }).concat(0));
-      for(var i = 0; i < max; i++){
-        lists.forEach(function(arr){ if(arr[i]) out.push(arr[i]); });
-      }
-      return out;
+    if(!ops) return;
+    var defKeys = Array.prototype.filter.call(ops.querySelectorAll('.panel'), function(p){
+      return !p.parentNode || !p.parentNode.classList || !p.parentNode.classList.contains('opcol');
+    }).map(function(p){ return p.getAttribute('data-cmd'); });
+    if(!defKeys.length){
+      defKeys = Array.prototype.slice.call(ops.querySelectorAll('.panel')).map(function(p){ return p.getAttribute('data-cmd'); });
     }
-    return Array.prototype.filter.call(ops.children, function(p){ return p.classList && p.classList.contains('panel'); });
+    var valid = {};
+    defKeys.forEach(function(k){ if(k) valid[k] = true; });
+    cmdDomKeys = defKeys.filter(Boolean);
+    var savedP = null;
+    try{ savedP = JSON.parse(localStorage.getItem(CMD_ORDER_KEY) || 'null'); }catch(e){}
+    cmdPortraitOrder = uniqValid(Array.isArray(savedP) ? savedP : [], valid);
+    cmdDomKeys.forEach(function(k){ if(cmdPortraitOrder.indexOf(k) < 0) cmdPortraitOrder.push(k); });
+    var savedL = null;
+    try{ savedL = JSON.parse(localStorage.getItem(CMD_LAND_KEY) || 'null'); }catch(e){}
+    if(savedL && (Array.isArray(savedL.left) || Array.isArray(savedL.right))){
+      cmdLandLeft = uniqValid(savedL.left || [], valid);
+      cmdLandRight = uniqValid(savedL.right || [], valid).filter(function(k){ return cmdLandLeft.indexOf(k) < 0; });
+      cmdDomKeys.forEach(function(k){
+        if(cmdLandLeft.indexOf(k) >= 0 || cmdLandRight.indexOf(k) >= 0) return;
+        (cmdLandLeft.length <= cmdLandRight.length ? cmdLandLeft : cmdLandRight).push(k);
+      });
+    } else {
+      cmdLandLeft = []; cmdLandRight = [];
+      cmdDomKeys.forEach(function(k, i){ (i % 2 === 0 ? cmdLandLeft : cmdLandRight).push(k); });
+    }
+  }
+  function savePortraitOrder(){
+    try{ localStorage.setItem(CMD_ORDER_KEY, JSON.stringify(cmdPortraitOrder.slice())); }catch(e){}
+  }
+  function saveLandOrder(){
+    try{ localStorage.setItem(CMD_LAND_KEY, JSON.stringify({left: cmdLandLeft.slice(), right: cmdLandRight.slice()})); }catch(e){}
+  }
+  function applyPortraitLayout(){
+    var ops = document.querySelector('#cmds .ops');
+    if(!ops) return;
+    var panels = {};
+    Array.prototype.forEach.call(ops.querySelectorAll('.panel'), function(p){ var k = p.getAttribute('data-cmd'); if(k) panels[k] = p; });
+    cmdDomKeys.forEach(function(k){ if(panels[k] && cmdPortraitOrder.indexOf(k) < 0) cmdPortraitOrder.push(k); });
+    cmdPortraitOrder = cmdPortraitOrder.filter(function(k){ return !!panels[k]; });
+    ops.innerHTML = '';
+    cmdPortraitOrder.forEach(function(k){ if(panels[k]) ops.appendChild(panels[k]); });
+    cmdLayoutMode = 'portrait';
+  }
+  function applyLandLayout(){
+    var ops = document.querySelector('#cmds .ops');
+    if(!ops) return;
+    var panels = {};
+    Array.prototype.forEach.call(ops.querySelectorAll('.panel'), function(p){ var k = p.getAttribute('data-cmd'); if(k) panels[k] = p; });
+    cmdDomKeys.forEach(function(k){
+      if(!panels[k]) return;
+      if(cmdLandLeft.indexOf(k) < 0 && cmdLandRight.indexOf(k) < 0){
+        (cmdLandLeft.length <= cmdLandRight.length ? cmdLandLeft : cmdLandRight).push(k);
+      }
+    });
+    cmdLandLeft = cmdLandLeft.filter(function(k){ return !!panels[k]; });
+    cmdLandRight = cmdLandRight.filter(function(k){ return !!panels[k] && cmdLandLeft.indexOf(k) < 0; });
+    var c0 = document.createElement('div'); c0.className = 'opcol';
+    var c1 = document.createElement('div'); c1.className = 'opcol';
+    ops.innerHTML = '';
+    ops.appendChild(c0); ops.appendChild(c1);
+    cmdLandLeft.forEach(function(k){ if(panels[k]) c0.appendChild(panels[k]); });
+    cmdLandRight.forEach(function(k){ if(panels[k]) c1.appendChild(panels[k]); });
+    cmdLayoutMode = 'landscape';
   }
   function layoutCmdColumns(){
     var ops = document.querySelector('#cmds .ops');
@@ -1600,67 +1683,62 @@ output#volv, output#brv{
     var land = false;
     try{ land = window.matchMedia('(orientation: landscape)').matches; }
     catch(e){ land = window.innerWidth > window.innerHeight; }
-    var hasCols = !!Array.prototype.filter.call(ops.children, function(c){ return c.classList && c.classList.contains('opcol'); }).length;
-    if(land && !hasCols){
-      var panels = Array.prototype.filter.call(ops.children, function(p){ return p.classList && p.classList.contains('panel'); });
-      var c0 = document.createElement('div'); c0.className = 'opcol';
-      var c1 = document.createElement('div'); c1.className = 'opcol';
-      ops.innerHTML = '';
-      ops.appendChild(c0); ops.appendChild(c1);
-      panels.forEach(function(p, i){ (i % 2 === 0 ? c0 : c1).appendChild(p); });
-    } else if(!land && hasCols){
-      var cols = Array.prototype.filter.call(ops.children, function(c){ return c.classList && c.classList.contains('opcol'); });
-      var lists = cols.map(function(c){
-        return Array.prototype.filter.call(c.children, function(p){ return p.classList && p.classList.contains('panel'); });
-      });
-      var frag = document.createDocumentFragment();
-      var max = Math.max.apply(null, lists.map(function(a){ return a.length; }).concat(0));
-      for(var i = 0; i < max; i++){
-        lists.forEach(function(arr){ if(arr[i]) frag.appendChild(arr[i]); });
-      }
-      ops.innerHTML = '';
-      ops.appendChild(frag);
-    }
+    var mode = land ? 'landscape' : 'portrait';
+    if(mode === cmdLayoutMode) return;
+    if(mode === 'landscape') applyLandLayout(); else applyPortraitLayout();
   }
   function closeCmdMenu(){
     if(cmdMenu && cmdMenu.parentNode) cmdMenu.parentNode.removeChild(cmdMenu);
     cmdMenu = null;
   }
-  function saveCmdOrder(){
-    try{
-      localStorage.setItem('bs.cmdorder', JSON.stringify(cmdPanels().map(function(p){ return p.getAttribute('data-cmd'); })));
-    }catch(e){}
+  function insertAt(arr, idx, key){
+    arr.splice(Math.max(0, Math.min(idx, arr.length)), 0, key);
   }
-  function applyCmdOrder(order){
-    var ops = document.querySelector('#cmds .ops');
-    if(!ops || !order || !order.length) return;
-    var seen = {};
-    order.forEach(function(k){
-      var p = ops.querySelector('.panel[data-cmd="' + k + '"]');
-      if(p){ ops.appendChild(p); seen[k] = true; }
-    });
-    // 不在旧记录里的新卡片（比如后来加的 lamp）放到最后
-    cmdPanels().forEach(function(p){
-      var k = p.getAttribute('data-cmd');
-      if(!seen[k]) ops.appendChild(p);
-    });
-  }
-  function moveCmd(panel, toTop){
-    var ops = panel.parentNode;
-    if(toTop) ops.insertBefore(panel, ops.firstChild); else ops.appendChild(panel);
-    saveCmdOrder();
+  function moveCmd(panel, act){
+    var k = panel.getAttribute('data-cmd');
+    if(!k) return;
+    var land = !!document.querySelector('#cmds .ops .opcol');
+    if(!land){
+      var i0 = cmdPortraitOrder.indexOf(k);
+      if(i0 >= 0) cmdPortraitOrder.splice(i0, 1);
+      if(act === 'top') cmdPortraitOrder.unshift(k); else cmdPortraitOrder.push(k);
+      savePortraitOrder();
+      applyPortraitLayout();
+      return;
+    }
+    if(act === 'top' || act === 'bottom'){
+      var arr0 = cmdLandLeft.indexOf(k) >= 0 ? cmdLandLeft : cmdLandRight;
+      var i1 = arr0.indexOf(k);
+      if(i1 >= 0) arr0.splice(i1, 1);
+      if(act === 'top') arr0.unshift(k); else arr0.push(k);
+      saveLandOrder();
+      applyLandLayout();
+      return;
+    }
+    if(act === 'left' || act === 'right'){
+      var li = cmdLandLeft.indexOf(k), ri = cmdLandRight.indexOf(k);
+      if(li >= 0) cmdLandLeft.splice(li, 1);
+      if(ri >= 0) cmdLandRight.splice(ri, 1);
+      var target = act === 'left' ? cmdLandLeft : cmdLandRight;
+      // 默认插到目标列中间偏下一位（中间位置再向下进一位）
+      insertAt(target, Math.floor(target.length / 2) + 1, k);
+      saveLandOrder();
+      applyLandLayout();
+    }
   }
   function openCmdMenu(panel, ph){
     closeCmdMenu();
+    var land = !!document.querySelector('#cmds .ops .opcol');
     var m = document.createElement('div');
     m.className = 'cmdmenu';
-    m.innerHTML = '<button class="cmdmi" data-act="top">移到最顶</button><button class="cmdmi" data-act="bottom">移到最末</button>';
+    m.innerHTML = '<button class="cmdmi" data-act="top">移到最顶</button><button class="cmdmi" data-act="bottom">移到最末</button>' +
+      (land ? '<button class="cmdmi" data-act="left">移到左边</button><button class="cmdmi" data-act="right">移到右边</button>' : '');
     ph.appendChild(m);
     cmdMenu = m;
     Array.prototype.forEach.call(m.querySelectorAll('.cmdmi'), function(b){
       b.addEventListener('click', function(e){
         e.stopPropagation();
-        moveCmd(panel, b.getAttribute('data-act') === 'top');
+        moveCmd(panel, b.getAttribute('data-act'));
         closeCmdMenu();
       });
     });
@@ -1688,8 +1766,7 @@ output#volv, output#brv{
   }, { passive: false });
   document.addEventListener('dblclick', function(e){ e.preventDefault(); }, { passive: false });
   try{
-    var savedCmdOrder = JSON.parse(localStorage.getItem('bs.cmdorder') || 'null');
-    if(savedCmdOrder && savedCmdOrder.length) applyCmdOrder(savedCmdOrder);
+    initCmdState();
   }catch(e){}
   layoutCmdColumns();
   (function(){
@@ -2169,7 +2246,8 @@ output#volv, output#brv{
       res.forEach(function(x){ if(x.device_id) lockStatus[x.device_id] = x; });
       ids.forEach(function(id){ if(!lockStatus[id]) lockStatus[id] = {code: 3, msg: '读取失败', result: null}; });
     } finally { lockLoading = false; }
-    renderLockList();
+    var more = devices.filter(function(d){ return sel.has(d.id) && hasTool(d, 'device.lock') && !lockStatus[d.id]; }).map(function(d){ return d.id; });
+    if(more.length) loadLockStatus(more); else renderLockList();
   }
   function syncLockUI(){
     var need = devices.filter(function(d){ return sel.has(d.id) && hasTool(d, 'device.lock') && !lockStatus[d.id]; }).map(function(d){ return d.id; });
