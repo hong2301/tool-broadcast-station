@@ -3046,16 +3046,14 @@ output#volv, output#brv{
       if(j && j.name) document.title = '广播站 · ' + j.name;
     }catch(e){}
   }
-  // 开屏动效：先静止等待当前模块全部卡片/内容加载完成（最久 5s），再播放缩放动画
-  var splashRelease = function(){};
-  var splashStarted = false;
+  // 开屏动效：立即播放（不等待内部加载）
   (function(){
     var s = document.getElementById('splash');
     if(!s) return;
     var logo = s.querySelector('.splash-logo');
     var rm = false;
     try{ rm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }catch(e){}
-    var started = false, released = false;
+    var started = false;
     function startAnim(){
       if(started) return;
       started = true;
@@ -3095,40 +3093,8 @@ output#volv, output#brv{
       }
       requestAnimationFrame(frame);
     }
-    splashRelease = function(){
-      if(released) return;
-      released = true;
-      splashStarted = true;
-      startAnim();
-    };
-    // 最久停留 5 秒；到时即使还没加载完也开始播放
-    setTimeout(splashRelease, 5000);
+    startAnim();
   })();
-  function consoleCardsReady(){
-    if(screensLoading || !screensReady) return false;
-    if(audioPresetsLoading || !audioPresetsReady) return false;
-    if(lockLoading || lidLoading || rdLoading || dfLoading) return false;
-    for(var i = 0; i < devices.length; i++){
-      var d = devices[i];
-      if(!sel.has(d.id)) continue;
-      if(hasTool(d, 'device.lock') && typeof lockStatus[d.id] === 'undefined') return false;
-      if(hasTool(d, 'power.lid') && typeof lidStatus[d.id] === 'undefined') return false;
-      if(hasTool(d, 'rustdesk') && typeof rdStatus[d.id] === 'undefined') return false;
-      if(hasTool(d, 'deskflow') && typeof dfStatus[d.id] === 'undefined') return false;
-    }
-    return true;
-  }
-  function splashModuleReady(){
-    if(curMod === 'console') return consoleCardsReady();
-    if(curMod === 'progress') return progressReady;
-    if(curMod === 'blackboard') return bbReady;
-    return true;
-  }
-  function waitSplashContent(){
-    if(splashStarted) return;
-    if(splashModuleReady()){ splashRelease(); return; }
-    setTimeout(waitSplashContent, 60);
-  }
   async function boot(){
     loadBlackboard();
     loadStatus();
@@ -3151,7 +3117,6 @@ output#volv, output#brv{
     if(stOk){ applyState(stLast, stDl, true); } else { renderDevices(); }
     lastSavedSel = selKey();
     document.body.classList.remove('loading');
-    waitSplashContent();
   }
 
   var es = new EventSource('/api/events');
