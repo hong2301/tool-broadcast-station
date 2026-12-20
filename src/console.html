@@ -139,13 +139,19 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
   margin-bottom:10px; font-weight:700; font-size:16px; letter-spacing:.2px; color:#fff;   /* 卡片标题：唯一的纯白 */
   position:relative;
 }
-.ph.clickable{cursor:pointer}
+.ph.clickable{cursor:pointer; touch-action:none}
 .cmdmenu{position:absolute; left:0; top:100%; margin-top:4px; z-index:30; min-width:96px;
   background:#111; border:1px solid #333; border-radius:8px; padding:4px;
   display:flex; flex-direction:column; gap:2px; box-shadow:0 6px 18px rgba(0,0,0,.6)}
 .cmdmi{appearance:none; -webkit-appearance:none; background:none; border:0; color:#cfcfcf;
   font-size:12px; padding:5px 10px; text-align:left; border-radius:6px; cursor:pointer; white-space:nowrap}
 @media (hover:hover){ .cmdmi:hover{background:#1c1c1c; color:#fff} }
+.cmd-ph{flex:none; border-radius:var(--radius); background:#0a0a0a; border:1px dashed #2a2a2a; box-sizing:border-box}
+.cmd-drag-ghost{position:fixed !important; z-index:220; margin:0 !important; pointer-events:none !important;
+  opacity:.94; box-shadow:0 14px 36px rgba(0,0,0,.7); transition:none !important; box-sizing:border-box; will-change:left,top}
+.cmddrop{position:fixed; height:3px; background:#9a9a9a; border-radius:2px; z-index:210; pointer-events:none; display:none;
+  box-shadow:0 0 8px rgba(255,255,255,.3)}
+body.cmd-dragging, body.cmd-dragging .ph.clickable{cursor:grabbing}
 .ph .hint{font-weight:400; color:var(--dim); font-size:12px; letter-spacing:0}
 
 /* ---------- 终端（整块就是一个多选框） ---------- */
@@ -1602,6 +1608,9 @@ output#volv, output#brv{
   var cmdLandLeft = [];
   var cmdLandRight = [];
   var cmdLayoutMode = null;
+  var cmdDragPending = null;
+  var cmdDrag = null;
+  var cmdDragSuppressClick = false;
   function uniqValid(keys, valid){
     var out = [], seen = {};
     (keys || []).forEach(function(k){
@@ -1743,12 +1752,204 @@ output#volv, output#brv{
       });
     });
   }
+
+  // ---------- 命令卡片拖动排序（竖屏/横屏通用，标题栏拖动） ----------
+  function forceCmdLayout(){
+    var land = false;
+    try{ land = window.matchMedia('(orientation: landscape)').matches; }
+    catch(e){ land = window.innerWidth > window.innerHeight; }
+    if(land) applyLandLayout(); else applyPortraitLayout();
+  }
+  function cmdFindDropTarget(x, y){
+    var ops = document.querySelector('#cmds .ops');
+    if(!ops) return null;
+    var cols = Array.prototype.filter.call(ops.children, function(c){ return c.classList && c.classList.contains('opcol'); });
+    var container, side = null;
+    if(cols.length >= 2){
+      var r0 = cols[0].getBoundingClientRect(), r1 = cols[1].getBoundingClientRect();
+      var m0 = (r0.left + r0.right) / 2, m1 = (r1.left + r1.right) / 2;
+      side = Math.abs(x - m0) <= Math.abs(x - m1) ? 0 : 1;
+      container = cols[side];
+    } else {
+      container = ops;
+    }
+    var cards = Array.prototype.filter.call(container.children, function(c){ return c.classList && c.classList.contains('panel'); });
+    var idx = 0;
+    for(; idx < cards.length; idx++){
+      var rc = cards[idx].getBoundingClientRect();
+      if(y > rc.top + rc.height / 2) continue;
+      break;
+    }
+    var cr = container.getBoundingClientRect();
+    var lineY;
+    if(!cards.length) lineY = cr.top + 8;
+    else if(idx === 0) lineY = cards[0].getBoundingClientRect().top - 5;
+    else if(idx >= cards.length) lineY = cards[cards.length - 1].getBoundingClientRect().bottom + 5;
+    else {
+      var pr = cards[idx - 1].getBoundingClientRect(), nr = cards[idx].getBoundingClientRect();
+      lineY = (pr.bottom + nr.top) / 2;
+    }
+    return {container: container, side: side, idx: idx, lineX: cr.left, lineW: cr.width, lineY: lineY};
+  }
+  function cmdUpdateDrag(e){
+    if(!cmdDrag) return;
+    var x = e.clientX, y = e.clientY;
+    cmdDrag.lastX = x; cmdDrag.lastY = y;
+    var d = cmdDrag;
+    d.panel.style.left = (x - d.offX) + 'px';
+    d.panel.style.top = (y - d.offY) + 'px';
+    var t = cmdFindDropTarget(x, y);
+    if(!t) return;
+    d.target = t;
+    var line = d.line;
+    line.style.display = 'block';
+    line.style.left = t.lineX + 'px';
+    line.style.width = Math.max(0, t.lineW) + 'px';
+    var ly = Math.max(4, Math.min(window.innerHeight - 4, t.lineY));
+    line.style.top = (ly - 1.5) + 'px';
+  }
+  function cmdDragAutoScroll(){
+    if(!cmdDrag) return;
+    var cmds = $('cmds');
+    if(cmds){
+      var r = cmds.getBoundingClientRect(), y = cmdDrag.lastY;
+      var dy = 0;
+      if(y < r.top + 48) dy = -Math.min(16, (r.top + 48 - y) / 3 + 4);
+      else if(y > r.bottom - 48) dy = Math.min(16, (y - (r.bottom - 48)) / 3 + 4);
+      if(dy){
+        var before = cmds.scrollTop;
+        cmds.scrollTop += dy;
+        if(cmds.scrollTop !== before) cmdUpdateDrag({clientX: cmdDrag.lastX, clientY: cmdDrag.lastY});
+      }
+    }
+    cmdDrag.raf = requestAnimationFrame(cmdDragAutoScroll);
+  }
+  function cmdStartDrag(pending, e){
+    var panel = pending.panel;
+    var rect = panel.getBoundingClientRect();
+    var ph = document.createElement('div');
+    ph.className = 'cmd-ph';
+    ph.style.height = rect.height + 'px';
+    if(panel.parentNode) panel.parentNode.insertBefore(ph, panel);
+    document.body.appendChild(panel);
+    panel.classList.add('cmd-drag-ghost');
+    panel.style.width = rect.width + 'px';
+    panel.style.height = rect.height + 'px';
+    panel.style.left = rect.left + 'px';
+    panel.style.top = rect.top + 'px';
+    var line = document.createElement('div');
+    line.className = 'cmddrop';
+    document.body.appendChild(line);
+    cmdDrag = {
+      panel: panel, ph: ph, line: line, key: panel.getAttribute('data-cmd'),
+      pointerId: pending.pointerId,
+      offX: pending.x - rect.left, offY: pending.y - rect.top,
+      lastX: e.clientX, lastY: e.clientY,
+      target: null, raf: 0
+    };
+    document.body.classList.add('cmd-dragging');
+    closeCmdMenu();
+    cmdUpdateDrag(e);
+    cmdDrag.raf = requestAnimationFrame(cmdDragAutoScroll);
+  }
+  function cmdCleanupDrag(applyDrop){
+    if(!cmdDrag) return;
+    var d = cmdDrag;
+    cmdDrag = null;
+    if(d.raf) cancelAnimationFrame(d.raf);
+    document.body.classList.remove('cmd-dragging');
+    if(d.line && d.line.parentNode) d.line.parentNode.removeChild(d.line);
+    if(d.ph && d.ph.parentNode) d.ph.parentNode.removeChild(d.ph);
+    d.panel.classList.remove('cmd-drag-ghost');
+    d.panel.style.left = ''; d.panel.style.top = ''; d.panel.style.width = ''; d.panel.style.height = '';
+    var ops = document.querySelector('#cmds .ops');
+    if(ops) ops.appendChild(d.panel);
+    cmdDragSuppressClick = true;
+    setTimeout(function(){ cmdDragSuppressClick = false; }, 260);
+    var land = !!document.querySelector('#cmds .ops .opcol');
+    if(applyDrop && d.target){
+      var k = d.key, t = d.target;
+      if(!land){
+        var i = cmdPortraitOrder.indexOf(k);
+        if(i >= 0) cmdPortraitOrder.splice(i, 1);
+        insertAt(cmdPortraitOrder, t.idx, k);
+        savePortraitOrder();
+      } else {
+        var li = cmdLandLeft.indexOf(k);
+        if(li >= 0) cmdLandLeft.splice(li, 1);
+        var ri = cmdLandRight.indexOf(k);
+        if(ri >= 0) cmdLandRight.splice(ri, 1);
+        var arr = t.side === 0 ? cmdLandLeft : cmdLandRight;
+        insertAt(arr, t.idx, k);
+        saveLandOrder();
+      }
+    }
+    forceCmdLayout();
+  }
+  function cmdRemoveDragListeners(){
+    window.removeEventListener('pointermove', cmdOnPointerMove);
+    window.removeEventListener('pointerup', cmdOnPointerUp);
+    window.removeEventListener('pointercancel', cmdOnPointerCancel);
+  }
+  function cmdOnPointerMove(e){
+    if(cmdDrag){
+      if(e.pointerId !== undefined && cmdDrag.pointerId !== undefined && e.pointerId !== cmdDrag.pointerId) return;
+      if(e.cancelable) e.preventDefault();
+      cmdUpdateDrag(e);
+      return;
+    }
+    if(!cmdDragPending) return;
+    if(e.pointerId !== undefined && e.pointerId !== cmdDragPending.pointerId) return;
+    var dx = e.clientX - cmdDragPending.x, dy = e.clientY - cmdDragPending.y;
+    if(!cmdDragPending.started && dx * dx + dy * dy >= 49){
+      cmdDragPending.started = true;
+      cmdStartDrag(cmdDragPending, e);
+    }
+  }
+  function cmdOnPointerUp(e){
+    if(cmdDrag){
+      if(e.pointerId !== undefined && e.pointerId !== cmdDrag.pointerId) return;
+      cmdRemoveDragListeners();
+      cmdDragPending = null;
+      cmdUpdateDrag(e);
+      cmdCleanupDrag(true);
+      return;
+    }
+    if(cmdDragPending){
+      cmdDragPending = null;
+      cmdRemoveDragListeners();
+    }
+  }
+  function cmdOnPointerCancel(e){
+    if(cmdDrag){
+      if(e.pointerId !== undefined && e.pointerId !== cmdDrag.pointerId) return;
+      cmdRemoveDragListeners();
+      cmdDragPending = null;
+      cmdCleanupDrag(false);
+    } else if(cmdDragPending){
+      cmdDragPending = null;
+      cmdRemoveDragListeners();
+    }
+  }
   Array.prototype.forEach.call(document.querySelectorAll('#cmds .ops .panel > .ph'), function(ph){
     ph.classList.add('clickable');
     ph.addEventListener('click', function(e){
+      if(cmdDragSuppressClick) return;
       if(e.target && e.target.closest && e.target.closest('button')) return;
       if(cmdMenu && cmdMenu.parentNode === ph){ closeCmdMenu(); return; }
       openCmdMenu(ph.parentNode, ph);
+    });
+    ph.addEventListener('pointerdown', function(e){
+      if(e.button !== undefined && e.button !== 0) return;
+      if(e.target && e.target.closest && e.target.closest('button')) return;
+      if(cmdDrag) return;
+      var panel = ph.parentNode;
+      if(!panel || !panel.classList || !panel.classList.contains('panel')) return;
+      try{ ph.setPointerCapture(e.pointerId); }catch(_){}
+      cmdDragPending = {panel: panel, pointerId: e.pointerId, x: e.clientX, y: e.clientY, started: false};
+      window.addEventListener('pointermove', cmdOnPointerMove, {passive: false});
+      window.addEventListener('pointerup', cmdOnPointerUp);
+      window.addEventListener('pointercancel', cmdOnPointerCancel);
     });
   });
   document.addEventListener('click', function(e){
