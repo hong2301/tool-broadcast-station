@@ -57,6 +57,7 @@ button,input{font:inherit}
 }
 .brand{display:flex; align-items:center; flex:none}
 .logo{display:block; width:32px; height:32px; flex:none; object-fit:contain}
+#safeprobe{position:fixed; left:-10px; top:0; width:1px; height:1px; opacity:0; pointer-events:none; padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-right)}
 .tabs{position:relative; display:flex; align-items:center; gap:2px; min-width:0; overflow-x:auto; scrollbar-width:none; padding-bottom:3px}
 .tabs::-webkit-scrollbar{display:none}
 .tab{
@@ -575,8 +576,7 @@ output#volv, output#brv{
 
   #mod-console .cmds{
     flex:1 1 auto; min-width:0; min-height:0; height:100%;
-    padding:12px 12px 12px 0;
-    padding-bottom:calc(12px + env(safe-area-inset-bottom));
+    padding:12px calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) 0;
   }
   #mod-console .cols{max-width:none; margin:0; width:100%}
   #mod-console .ops{flex-direction:row; align-items:flex-start; gap:12px; width:100%}
@@ -591,18 +591,25 @@ output#volv, output#brv{
   .btn.primary{padding:5px 12px}
 
   .bbwrap,.pmwrap{
-    padding:12px;
-    padding-bottom:calc(12px + env(safe-area-inset-bottom));
+    padding:12px calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) 12px;
   }
   .bbtext{max-width:none; margin:0}
   .pmgrid{max-width:none}
   #mod-progress .pmgrid > .pmcard:first-child{border-top-right-radius:30px}
+
+  /* 刘海/灵动岛在右时：左侧无需安全区，右侧保留安全区，右上超圆角取消 */
+  html.island-right .top{width:56px; padding-left:6px}
+  html.island-left #mod-console .cmds{padding-right:12px}
+  html.island-left .bbwrap, html.island-left .pmwrap{padding-right:12px}
+  html.island-right #mod-console .opcol:nth-child(2) > .panel:first-child{border-top-right-radius:12px}
+  html.island-right #mod-progress .pmgrid > .pmcard:first-child{border-top-right-radius:12px}
 }
 </style>
 </head>
 <body class="loading">
 
 <div id="splash" class="splash" aria-hidden="true"><img class="splash-logo" src="/logo.svg" alt=""></div>
+<div id="safeprobe" aria-hidden="true"></div>
 
 <header class="top">
   <div class="brand">
@@ -2882,6 +2889,51 @@ output#volv, output#brv{
       if(j && j.ok) applyProgressSnapshot(j.tasks || []);
     }).catch(function(){}).then(function(){ progressReady = true; });
   }
+
+  // 安全区左右自适应：识别灵动岛/刘海在哪一侧
+  function syncSafeSides(){
+    var root = document.documentElement;
+    if(!root) return;
+    var land = false;
+    try{ land = window.matchMedia && window.matchMedia('(orientation: landscape)').matches; }
+    catch(e){ land = window.innerWidth > window.innerHeight; }
+    if(!land){
+      root.classList.remove('island-left', 'island-right');
+      return;
+    }
+    var l = 0, r = 0;
+    var probe = document.getElementById('safeprobe');
+    if(probe){
+      try{ var cs = getComputedStyle(probe); l = parseFloat(cs.paddingLeft) || 0; r = parseFloat(cs.paddingRight) || 0; }catch(e){}
+    }
+    var left = false, right = false;
+    if(l > r + 0.5){ left = true; }
+    else if(r > l + 0.5){ right = true; }
+    else if(l > 0.5 || r > 0.5){
+      var a = 0;
+      try{
+        if(typeof window.orientation === 'number') a = window.orientation;
+        else if(window.screen && screen.orientation && typeof screen.orientation.angle === 'number') a = screen.orientation.angle;
+      }catch(e){}
+      a = ((a % 360) + 360) % 360;
+      if(a === 90) left = true;
+      else if(a === 270) right = true;
+    }
+    root.classList.toggle('island-left', left);
+    root.classList.toggle('island-right', right);
+  }
+  syncSafeSides();
+  window.addEventListener('resize', syncSafeSides);
+  window.addEventListener('orientationchange', function(){
+    syncSafeSides();
+    setTimeout(syncSafeSides, 120);
+    setTimeout(syncSafeSides, 400);
+  });
+  try{
+    if(window.screen && screen.orientation && screen.orientation.addEventListener){
+      screen.orientation.addEventListener('change', function(){ setTimeout(syncSafeSides, 60); });
+    }
+  }catch(e){}
 
   // ---------- 初始加载 ----------
   async function refreshAll(){
