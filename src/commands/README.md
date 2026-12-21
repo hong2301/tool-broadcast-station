@@ -13,7 +13,7 @@
 | action | 说明 | 参数 | windows | macos | linux |
 |---|---|---|---|---|---|
 | `audio.volume` | 设置系统音量（0-100） | `level` int 0..100 | `powershell -File windows/set_volume.ps1`（COM `IAudioEndpointVolume`） | `osascript -e "set volume output volume {level}"` | `amixer -q sset Master {level}%` |
-| `audio.play` | 播放预设音频（读 `presets/` 按文件名排序的第 N 个；`name` 去掉开头序号前缀和扩展名） | `preset` int 1..9 | PS：`windows/play.ps1` WPF MediaPlayer；`presets/` 由 `sync_builtin` 从 exe 内嵌同步（旧文件自动清理） | `macos/play.sh` → `afplay` | `linux/play.sh` → `paplay/aplay/mpv` |
+| `audio.play` | 播放预设音频（读 `presets/` 按文件名排序的第 N 个；`name` 去掉开头序号前缀和扩展名） | `preset` int 1..9 | PS：`windows/play.ps1` WPF MediaPlayer；`presets/` 音频资源由 hub 提供（`/api/presets`、`/api/presets/file`），各终端本地缓存 `tools/audio.play/presets`：已有缓存不再请求 hub，没有缓存才向 hub 拉取 | `macos/play.sh` → `afplay` | `linux/play.sh` → `paplay/aplay/mpv` |
 | `audio.presets` | 列出预设音频（只读：`{presets:[{index,file,name}]}`，读 `../../audio.play/presets` 按文件名排序） | 无 | `windows/list_presets.ps1` | `macos/list.sh` | `linux/list.sh` |
 | `audio.speak` | 用系统语音朗读一段文字 | `text` string ≤1000 | `powershell -File windows/speak.ps1`（`System.Speech`） | `say {text}` | `spd-say {text}` |
 | `display.brightness` | 设置屏幕亮度（0-100，可按屏幕） | `level` int 0..100；`screen` string 可选（默认 `all`） | `powershell -File windows/set_brightness.ps1`：DDC/CI（VCP 0x10）逐台设→回读校验；全部不响应时回退 WMI（笔记本内置屏） | `sh windows/…/brightness.sh` → 有 `brightness` CLI 就用它，否则跑内置 `brightness.swift`（调用私有框架 `DisplayServices`） | `sh linux/brightness.sh`（`brightnessctl`，`screen` 当设备名） |

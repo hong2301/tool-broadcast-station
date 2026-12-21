@@ -15,9 +15,14 @@ done
 if [ -z "$f" ]; then echo '{"code":4,"msg":"no such preset file","result":null}'; exit 0; fi
 base=$(basename "$f")
 if command -v afplay >/dev/null 2>&1; then
-  if afplay "$f" >/dev/null 2>&1; then
-    printf '{"code":0,"msg":"ok","result":{"preset":%s,"file":"%s"}}\n' "$preset" "$base"
-    exit 0
-  fi
+  # 异步播放：afplay 在部分 CoreAudio 状态下会一直不退出，不能同步等待；
+  # 后台启动并挂 15s 看门狗清理卡死进程，命令立即回执。
+  (
+    nohup afplay "$f" >/dev/null 2>&1 &
+    apid=$!
+    ( sleep 15; kill "$apid" >/dev/null 2>&1 ) >/dev/null 2>&1 &
+  ) >/dev/null 2>&1
+  printf '{"code":0,"msg":"ok","result":{"preset":%s,"file":"%s","via":"afplay","async":true}}\n' "$preset" "$base"
+  exit 0
 fi
 echo '{"code":1,"msg":"afplay failed","result":null}'

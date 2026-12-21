@@ -112,7 +112,9 @@ fn main() {
         return;
     }
 
-    let _ = tools::sync_builtin();
+    if let Err(e) = tools::sync_builtin(cfg.role == "hub") {
+        util::log(&format!("同步内置命令库失败: {e}"));
+    }
 
     if f.has("devices") {
         let base = api_base(&cfg);
@@ -203,8 +205,9 @@ fn do_init(f: &Flags) {
         eprintln!("写配置失败: {e}");
         std::process::exit(1);
     }
-    if let Err(e) = tools::sync_builtin() {
+    if let Err(e) = tools::sync_builtin(cfg.role == "hub") {
         eprintln!("同步内置命令库失败: {e}");
+        std::process::exit(1);
     }
 
     println!("已写入配置");

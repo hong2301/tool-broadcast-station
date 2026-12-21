@@ -22,6 +22,13 @@ pub fn run(cfg: &config::Config) {
     // 能力描述按 tools.json mtime 缓存，避免每次 report 都读盘解析
     let mut tools_cache: Option<(u64, Vec<Value>)> = None;
 
+    // 预设音频：本地有缓存不访问中心；没有缓存才从 hub 拉取
+    match tools::ensure_presets_cache(&hub) {
+        Ok(true) => log("预设音频缓存不存在，已从 hub 获取"),
+        Ok(false) => {}
+        Err(e) => log(&format!("预设音频缓存获取失败: {e}")),
+    }
+
     loop {
         // 1. join（带本地旧 id：hub 重启后还能拿回同一个身份）
         if need_join {
@@ -102,7 +109,24 @@ pub fn run(cfg: &config::Config) {
                     // 单独线程执行，慢命令（比如朗读一段话）不堵住后续指令
                     std::thread::spawn(move || {
                         let start = std::time::Instant::now();
-                        let o = tools::exec(&action, &params);
+                        let is_audio_preset = action == "audio.play" || action == "audio.presets";
+                        let mut fetch_err: Option<String> = None;
+                        if is_audio_preset && !tools::has_presets_cache() {
+                            if let Err(e) = tools::ensure_presets_cache(&hub2) {
+                                fetch_err = Some(e);
+                            }
+                        }
+                        let o = if is_audio_preset && !tools::has_presets_cache() {
+                            match fetch_err {
+                                Some(e) => tools::Outcome::err(
+                                    4,
+                                    format!("预设音频未缓存且无法从中心服务获取: {e}"),
+                                ),
+                                None => tools::exec(&action, &params),
+                            }
+                        } else {
+                            tools::exec(&action, &params)
+                        };
                         let ms = start.elapsed().as_millis() as u64;
                         log(&format!(
                             "执行 {action} -> code={} msg={} ({}ms)",

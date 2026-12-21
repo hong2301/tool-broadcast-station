@@ -224,6 +224,12 @@ fn find_subslice(hay: &[u8], needle: &[u8]) -> Option<usize> {
 
 /// 返回 (status_code, body)。错误为字符串（连接失败 / 超时 / 解析失败）。
 pub fn request(method: &str, url: &str, body: Option<&str>, timeout: Duration) -> Result<(u16, String), String> {
+    let (code, bytes) = request_bytes(method, url, body, timeout)?;
+    Ok((code, String::from_utf8_lossy(&bytes).to_string()))
+}
+
+/// 与 request 相同，但直接返回原始响应字节（下载二进制资源用，避免 UTF-8 有损转换）。
+pub fn request_bytes(method: &str, url: &str, body: Option<&str>, timeout: Duration) -> Result<(u16, Vec<u8>), String> {
     let rest = url
         .strip_prefix("http://")
         .ok_or_else(|| format!("只支持 http://：{url}"))?;
@@ -272,8 +278,7 @@ pub fn request(method: &str, url: &str, body: Option<&str>, timeout: Duration) -
         .and_then(|l| l.split_whitespace().nth(1))
         .and_then(|c| c.parse().ok())
         .unwrap_or(0);
-    let body = String::from_utf8_lossy(&resp[head_end..]).to_string();
-    Ok((code, body))
+    Ok((code, resp[head_end..].to_vec()))
 }
 
 pub fn request_json(method: &str, url: &str, body: Option<&serde_json::Value>, timeout: Duration) -> Result<(u16, serde_json::Value), String> {

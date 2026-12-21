@@ -26,6 +26,8 @@ html{height:100%; width:100%; overflow:hidden; overscroll-behavior:none;
   --sal:env(safe-area-inset-left); --sar:env(safe-area-inset-right);
   --sat:env(safe-area-inset-top); --sab:env(safe-area-inset-bottom);}
 html,body{margin:0;padding:0}
+*{-webkit-user-select:none; -moz-user-select:none; user-select:none; -webkit-touch-callout:none}
+input, textarea{-webkit-user-select:text; -moz-user-select:text; user-select:text; -webkit-touch-callout:default}
 body{
   position:fixed; left:0; top:0; width:100%; height:100%; height:100vh; height:100dvh; display:flex; flex-direction:column; overflow:hidden;
   background:var(--bg); color:var(--txt);
@@ -143,7 +145,7 @@ main.body{flex:1; min-height:0; display:flex; flex-direction:column}
   margin-bottom:10px; font-weight:700; font-size:16px; letter-spacing:.2px; color:#fff;   /* 卡片标题：唯一的纯白 */
   position:relative;
 }
-.ph.clickable{cursor:pointer; touch-action:none}
+.ph.clickable{cursor:pointer; touch-action:pan-y}
 .cmdmenu{position:absolute; left:0; top:100%; margin-top:4px; z-index:30; min-width:96px;
   background:#111; border:1px solid #333; border-radius:8px; padding:4px;
   display:flex; flex-direction:column; gap:2px; box-shadow:0 6px 18px rgba(0,0,0,.6)}
@@ -267,6 +269,17 @@ body.loading #cmdcols{display:none}
 .lidstate{flex:none; display:inline-flex; align-items:center; color:#9a9a9a}
 .lidops{display:inline-flex; gap:6px; flex:none}
 .lidbtn{display:inline-flex; align-items:center}
+.blmeta{flex-direction:column; align-items:flex-start; gap:2px}
+.blhead{display:flex; align-items:center; gap:5px; min-width:0}
+.blsub{color:var(--dim); font-size:11px; line-height:1.35; word-break:break-word}
+.blchips{margin-top:10px; padding-top:8px; border-top:1px solid #161616}
+.blops{gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end}
+.blsval.bloff{color:#f5b942}
+.blspin{display:inline-block; width:10px; height:10px; vertical-align:-1px; border:2px solid #3a3a3a; border-top-color:#cfcfcf; border-radius:50%; animation:btnspin .7s linear infinite}
+.blstate{flex:none; display:inline-flex; align-items:center}
+.blstate.on{color:#30d158}
+.blstate.off{color:#6a6a6a}
+.blstate.partial{color:#f5b942}
 .lidwait{width:12px; height:12px; margin-left:2px}
 /* ---------- RustDesk启动器 ---------- */
 .rdstate.on{color:#30d158}
@@ -793,6 +806,11 @@ output#volv, output#brv{
       </div>
     </div>
 
+    <div class="panel" data-cmd="backlight">
+      <div class="ph"><span>背光控制</span></div>
+      <div class="ctrl"><div id="bllist"><div class="lockempty">暂无选择终端</div></div></div>
+    </div>
+
     <div class="panel" data-cmd="lid">
       <div class="ph"><span>盒盖睡眠</span></div>
       <div class="ctrl"><div id="lidlist"><div class="lockempty">暂无选择终端</div></div></div>
@@ -916,6 +934,7 @@ output#volv, output#brv{
     if(a === 'audio.volume') return '音量';
     if(a === 'audio.speak') return '播放声音';
     if(a === 'display.brightness') return '亮度';
+    if(a === 'display.backlight') return '背光控制';
     if(a === 'display.screens') return '屏幕列表';
     if(a === 'power.lid') return '盒盖睡眠';
     if(a === 'rustdesk') return 'RustDesk启动器';
@@ -925,6 +944,7 @@ output#volv, output#brv{
   function toolLabel(action){
     if(action === 'audio.volume') return '音量';
     if(action === 'audio.speak') return '发声';
+    if(action === 'display.backlight') return '背光控制';
     return action;
   }
 
@@ -966,6 +986,7 @@ output#volv, output#brv{
       syncLidUI();
       syncRdUI();
       syncDfUI();
+      syncBlUI();
       renderLog();
       loadAudioPresets();
       return;
@@ -1002,6 +1023,7 @@ output#volv, output#brv{
     syncLidUI();
     syncRdUI();
     syncDfUI();
+    syncBlUI();
     renderLog();
     saveSelection();
     loadAudioPresets();
@@ -1610,6 +1632,7 @@ output#volv, output#brv{
     delete lidStatus[id];
     delete rdStatus[id];
     delete dfStatus[id];
+    delete blStatus[id];
     delete lidWaiting[id];
   }
   function clearAllDevStatus(){
@@ -1617,6 +1640,7 @@ output#volv, output#brv{
     Object.keys(lidStatus).forEach(function(k){ delete lidStatus[k]; });
     Object.keys(rdStatus).forEach(function(k){ delete rdStatus[k]; });
     Object.keys(dfStatus).forEach(function(k){ delete dfStatus[k]; });
+    Object.keys(blStatus).forEach(function(k){ delete blStatus[k]; });
     Object.keys(lidWaiting).forEach(function(k){ delete lidWaiting[k]; });
   }
   $('selall').addEventListener('click', function(){
@@ -2039,6 +2063,19 @@ output#volv, output#brv{
     window.removeEventListener('pointermove', cmdOnPointerMove);
     window.removeEventListener('pointerup', cmdOnPointerUp);
     window.removeEventListener('pointercancel', cmdOnPointerCancel);
+    window.removeEventListener('touchmove', cmdOnTouchMove);
+  }
+  function cmdOnTouchMove(e){
+    if(e.touches && e.touches.length > 1) return;
+    if((cmdDragPending && cmdDragPending.longReady) || cmdDrag){
+      if(e.cancelable) e.preventDefault();
+    }
+  }
+  function cmdClearPendingTimer(){
+    if(cmdDragPending && cmdDragPending.pressTimer){
+      clearTimeout(cmdDragPending.pressTimer);
+      cmdDragPending.pressTimer = null;
+    }
   }
   function cmdOnPointerMove(e){
     if(cmdDrag){
@@ -2050,8 +2087,22 @@ output#volv, output#brv{
     if(!cmdDragPending) return;
     if(e.pointerId !== undefined && e.pointerId !== cmdDragPending.pointerId) return;
     var dx = e.clientX - cmdDragPending.x, dy = e.clientY - cmdDragPending.y;
-    if(!cmdDragPending.started && dx * dx + dy * dy >= 49){
+    var d2 = dx * dx + dy * dy;
+    if(!cmdDragPending.longReady){
+      // 长按 1 秒前移动超过阈值 → 取消拖动候选，避免误触排序
+      if(d2 >= 49){
+        cmdClearPendingTimer();
+        try{ if(cmdDragPending.ph && cmdDragPending.ph.releasePointerCapture) cmdDragPending.ph.releasePointerCapture(cmdDragPending.pointerId); }catch(_){}
+        cmdDragPending = null;
+        cmdRemoveDragListeners();
+        cmdDragSuppressClick = true;
+        setTimeout(function(){ cmdDragSuppressClick = false; }, 260);
+      }
+      return;
+    }
+    if(!cmdDragPending.started && d2 >= 16){
       cmdDragPending.started = true;
+      cmdClearPendingTimer();
       cmdStartDrag(cmdDragPending, e);
     }
   }
@@ -2065,6 +2116,7 @@ output#volv, output#brv{
       return;
     }
     if(cmdDragPending){
+      cmdClearPendingTimer();
       cmdDragPending = null;
       cmdRemoveDragListeners();
     }
@@ -2076,6 +2128,7 @@ output#volv, output#brv{
       cmdDragPending = null;
       cmdCleanupDrag(false);
     } else if(cmdDragPending){
+      cmdClearPendingTimer();
       cmdDragPending = null;
       cmdRemoveDragListeners();
     }
@@ -2094,11 +2147,20 @@ output#volv, output#brv{
       if(cmdDrag) return;
       var panel = ph.parentNode;
       if(!panel || !panel.classList || !panel.classList.contains('panel')) return;
+      cmdClearPendingTimer();
       try{ ph.setPointerCapture(e.pointerId); }catch(_){}
-      cmdDragPending = {panel: panel, pointerId: e.pointerId, x: e.clientX, y: e.clientY, started: false};
+      var pending = {panel: panel, ph: ph, pointerId: e.pointerId, x: e.clientX, y: e.clientY, started: false, longReady: false, pressTimer: null};
+      pending.pressTimer = setTimeout(function(){
+        if(cmdDragPending === pending && !pending.started){
+          pending.longReady = true;
+          pending.pressTimer = null;
+        }
+      }, 1000);
+      cmdDragPending = pending;
       window.addEventListener('pointermove', cmdOnPointerMove, {passive: false});
       window.addEventListener('pointerup', cmdOnPointerUp);
       window.addEventListener('pointercancel', cmdOnPointerCancel);
+      window.addEventListener('touchmove', cmdOnTouchMove, {passive: false});
     });
   });
   document.addEventListener('click', function(e){
@@ -2109,6 +2171,16 @@ output#volv, output#brv{
 
   // ---------- Web App 行为：禁双指/手势缩放 ----------
   document.addEventListener('gesturestart', function(e){ e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', function(e){
+    var t = e.target;
+    if(t && t.closest && t.closest('input,textarea')) return;
+    e.preventDefault();
+  });
+  document.addEventListener('selectstart', function(e){
+    var t = e.target;
+    if(t && t.closest && t.closest('input,textarea')) return;
+    e.preventDefault();
+  });
   document.addEventListener('gesturechange', function(e){ e.preventDefault(); }, { passive: false });
   document.addEventListener('gestureend', function(e){ e.preventDefault(); }, { passive: false });
   document.addEventListener('touchmove', function(e){
@@ -2274,6 +2346,236 @@ output#volv, output#brv{
     }).map(function(d){ return d.id; });
     if(need.length && !lidLoading) loadLidStatus(need);
     else renderLid();
+  }
+
+  // ---------- 背光控制（display.backlight；屏幕为单位，无终端行/太阳图标） ----------
+  var blStatus = {};      // device_id -> invoke(result list)
+  var blLoading = false;
+  var blBusy = false;      // 背光操作中：不重建卡片/按钮，保留按钮 loading
+  var blPending = new Set();   // 正在操作的屏幕 token（did::sid 或 did::*）
+  var blScreenUnsel = new Set();   // 被取消勾选的屏幕（默认全选；localStorage 记住）
+  try{
+    var _blSavedUnsel = JSON.parse(localStorage.getItem('bs.blunsel') || '[]');
+    if(Array.isArray(_blSavedUnsel)) _blSavedUnsel.forEach(function(k){ blScreenUnsel.add(k); });
+  }catch(e){}
+  function blSaveUnsel(){
+    try{ localStorage.setItem('bs.blunsel', JSON.stringify(Array.from(blScreenUnsel))); }catch(e){}
+  }
+  function blScreens(x){
+    var r = x && x.result;
+    return (r && Array.isArray(r.screens)) ? r.screens : [];
+  }
+  function blScreenOff(s){
+    return !!(s && (s.off === true || s.backlight_off === true));
+  }
+  function blScreenId(s){
+    if(!s) return '';
+    return String(s.id || s.hw_code || s.device || s.index);
+  }
+  function blIsPending(did, sid){
+    return !!(blPending.has(did + '::*') || blPending.has(did + '::' + sid));
+  }
+  function blKeyOf(d, s){
+    return d.id + '::bl::' + blScreenId(s);
+  }
+  function renderBl(){
+    if(blBusy) return;
+    var box = $('bllist');
+    if(!box) return;
+    var sd = devices.filter(function(d){ return sel.has(d.id) && d.online && hasTool(d, 'display.backlight'); });
+    if(!sd.length){ box.innerHTML = '<div class="lockempty">暂无选择终端</div>'; return; }
+    var items = [];
+    var loading = false;
+    sd.forEach(function(d){
+      var x = blStatus[d.id];
+      if(typeof x === 'undefined'){ loading = true; return; }
+      var sc = blScreens(x);
+      sc.forEach(function(s){ items.push({ dev: d, s: s }); });
+    });
+    if(!items.length){
+      box.innerHTML = loading ? '<div class="lockloading"><span class="lkspin"></span></div>'
+        : '<div class="lockempty">当前没有可选屏幕</div>';
+      return;
+    }
+    var multi = sd.length > 1;
+    var chips = items.map(function(it){
+      var d = it.dev, s = it.s;
+      var k = blKeyOf(d, s);
+      var selOn = !blScreenUnsel.has(k);
+      var label = (multi ? d.name + ' · ' : '') + (s.name || s.device || s.hw_code || ('#' + s.index));
+      var off = blScreenOff(s);
+      var busy = blIsPending(d.id, blScreenId(s));
+      return '<span class="schip ' + (selOn ? 'on' : '') + '" data-blkey="' + esc(k) + '" data-dev="' + esc(d.id) + '" data-sid="' + esc(blScreenId(s)) + '" title="点击选中/取消这块屏幕">' +
+        esc(label) + ' <span class="sval blsval' + (off ? ' bloff' : '') + '" data-v="' + (off ? '1' : '0') + '">' +
+        (busy ? '<span class="blspin"></span>' : (off ? '关' : '开')) + '</span></span>';
+    }).join('');
+    box.innerHTML = '<div class="row blops">' +
+      '<button class="btn primary blact" data-op="on">打开</button>' +
+      '<button class="btn primary blact" data-op="off">关闭</button>' +
+      '</div><div class="screens blchips">' + chips + '</div>';
+    Array.prototype.forEach.call(box.querySelectorAll('.blact'), function(b){
+      b.addEventListener('click', function(){ blApply(b, b.getAttribute('data-op')); });
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('.schip[data-blkey]'), function(el){
+      el.addEventListener('click', function(){
+        var k = el.getAttribute('data-blkey');
+        if(blScreenUnsel.has(k)) blScreenUnsel.delete(k); else blScreenUnsel.add(k);
+        blSaveUnsel();
+        el.classList.toggle('on', !blScreenUnsel.has(k));
+      });
+    });
+  }
+  function blMergeResult(x){
+    if(!x || !x.device_id || !x.result || !Array.isArray(x.result.screens)) return;
+    var cur = blStatus[x.device_id];
+    if(cur && cur.result && Array.isArray(cur.result.screens)){
+      var byId = {};
+      cur.result.screens.forEach(function(s){ byId[blScreenId(s)] = s; });
+      x.result.screens.forEach(function(ns){
+        var old = byId[blScreenId(ns)];
+        if(!old) return;
+        if(typeof ns.off === 'boolean'){ old.off = ns.off; old.backlight_off = ns.off; }
+        if(ns.ok === false && ns.error) old.last_error = ns.error;
+      });
+    } else {
+      blStatus[x.device_id] = { code: 0, msg: 'ok', result: x.result };
+    }
+  }
+  function blUpdateChips(){
+    var box = $('bllist');
+    if(!box) return;
+    Array.prototype.forEach.call(box.querySelectorAll('.schip[data-dev]'), function(el){
+      var did = el.getAttribute('data-dev');
+      var sid = el.getAttribute('data-sid');
+      var sc = blScreens(blStatus[did]);
+      var s = null;
+      for(var i = 0; i < sc.length; i++){ if(blScreenId(sc[i]) === sid){ s = sc[i]; break; } }
+      if(!s) return;
+      var val = el.querySelector('.blsval');
+      if(!val) return;
+      if(blIsPending(did, sid)){
+        val.innerHTML = '<span class="blspin"></span>';
+        val.classList.remove('bloff');
+        return;
+      }
+      var off = blScreenOff(s);
+      val.textContent = off ? '关' : '开';
+      val.setAttribute('data-v', off ? '1' : '0');
+      val.classList.toggle('bloff', off);
+    });
+  }
+  function blExpectMet(expects){
+    var dids = Object.keys(expects);
+    for(var i = 0; i < dids.length; i++){
+      var did = dids[i];
+      var sc = blScreens(blStatus[did]);
+      if(!sc.length) return false;
+      var exp = expects[did];
+      if(exp.__all){
+        for(var j = 0; j < sc.length; j++){ if(blScreenOff(sc[j]) !== exp.__allOff) return false; }
+      } else {
+        for(var sid in exp){
+          if(sid === '__all' || sid === '__allOff') continue;
+          var found = false;
+          for(var k = 0; k < sc.length; k++){
+            if(blScreenId(sc[k]) === sid){
+              found = true;
+              if(blScreenOff(sc[k]) !== exp[sid]) return false;
+              break;
+            }
+          }
+          if(!found) return false;
+        }
+      }
+    }
+    return true;
+  }
+  async function blApply(btn, op){
+    var jobs = [];
+    devices.forEach(function(d){
+      if(!sel.has(d.id) || !d.online || !hasTool(d, 'display.backlight')) return;
+      var sc = blScreens(blStatus[d.id]);
+      if(!sc.length) return;
+      var chosen = sc.filter(function(s){ return !blScreenUnsel.has(blKeyOf(d, s)); });
+      if(!chosen.length) return;
+      if(chosen.length === sc.length){
+        jobs.push({ dev: d, params: { op: op } });
+      } else {
+        chosen.forEach(function(s){
+          jobs.push({ dev: d, params: { op: op, screen: blScreenId(s) } });
+        });
+      }
+    });
+    if(!jobs.length){ toast('请先选择目标设备，并至少勾选一块屏幕'); return; }
+    blBusy = true;
+    blPending.clear();
+    var expects = {};
+    jobs.forEach(function(j){
+      var did = j.dev.id;
+      if(j.params.screen){
+        blPending.add(did + '::' + j.params.screen);
+        expects[did] = expects[did] || {};
+        expects[did][j.params.screen] = (op === 'off');
+      } else {
+        blPending.add(did + '::*');
+        expects[did] = expects[did] || {};
+        expects[did].__all = true;
+        expects[did].__allOff = (op === 'off');
+      }
+    });
+    blUpdateChips();
+    startLoading(btn);
+    try{
+      var byDev = {};
+      jobs.forEach(function(j){ (byDev[j.dev.id] = byDev[j.dev.id] || []).push(j); });
+      await Promise.all(Object.keys(byDev).map(async function(id){
+        var arr = byDev[id];
+        for(var i = 0; i < arr.length; i++){
+          var j = await invoke('display.backlight', arr[i].params, null, [arr[i].dev.id], 10000);
+          if(j && j.results) j.results.forEach(blMergeResult);
+        }
+      }));
+      // 操作后触发 list 查询（按钮与屏幕状态保持 loading）；若状态还没到位最多重试 2 次
+      var dids = Object.keys(byDev);
+      var listed = await invokeQuiet('display.backlight', {op: 'list'}, dids, 10000);
+      listed.forEach(function(x){ if(x && x.device_id && x.result) blStatus[x.device_id] = x; });
+      for(var r = 0; r < 2; r++){
+        if(blExpectMet(expects)) break;
+        await new Promise(function(res){ setTimeout(res, 500); });
+        listed = await invokeQuiet('display.backlight', {op: 'list'}, dids, 10000);
+        listed.forEach(function(x){ if(x && x.device_id && x.result) blStatus[x.device_id] = x; });
+      }
+      blPending.clear();
+      blUpdateChips();
+    } finally {
+      blPending.clear();
+      blUpdateChips();
+      await stopLoading(btn);
+      blBusy = false;
+    }
+  }
+  async function loadBlStatus(ids){
+    if(blLoading || blBusy || !ids.length) return;
+    blLoading = true;
+    renderBl();
+    try{
+      var res = await invokeQuiet('display.backlight', {op: 'list'}, ids, 8000);
+      res.forEach(function(x){ if(x && x.device_id) blStatus[x.device_id] = x; });
+      ids.forEach(function(id){
+        if(typeof blStatus[id] === 'undefined') blStatus[id] = {code: 3, msg: '读取失败', result: null};
+      });
+    } finally { blLoading = false; }
+    var more = devices.filter(function(d){
+      return sel.has(d.id) && d.online && hasTool(d, 'display.backlight') && typeof blStatus[d.id] === 'undefined';
+    }).map(function(d){ return d.id; });
+    if(more.length) loadBlStatus(more); else renderBl();
+  }
+  function syncBlUI(){
+    var need = devices.filter(function(d){
+      return sel.has(d.id) && d.online && hasTool(d, 'display.backlight') && typeof blStatus[d.id] === 'undefined';
+    }).map(function(d){ return d.id; });
+    if(need.length && !blLoading && !blBusy) loadBlStatus(need);
+    else if(!blBusy) renderBl();
   }
 
   // ---------- RustDesk启动器（rustdesk，仅已安装机器） ----------
@@ -2499,7 +2801,7 @@ output#volv, output#brv{
           }
         }
         list.push({
-          target: g.builtin ? 'builtin' : g.group,
+          target: g.group || (g.builtin ? 'builtin' : ''),
           name: name,
           members: mem,
           state: st,
@@ -2512,7 +2814,7 @@ output#volv, output#brv{
       r.devices.forEach(function(d){
         if(d.lockable === false) return;
         list.push({
-          target: d.builtin ? 'builtin' : d.key,
+          target: d.key || (d.builtin ? 'builtin' : ''),
           name: (d.kind ? d.kind + ' ' : '') + (d.name || d.key || ''),
           members: [],
           state: d.locked === true ? 'locked' : 'unlocked',

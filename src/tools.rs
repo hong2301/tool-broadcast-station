@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -133,28 +133,37 @@ pub fn describe(tools: &HashMap<String, Tool>) -> Vec<Value> {
 ///
 /// 合并规则：内置命令覆盖同名条目（内置归广播站维护，想改就复制成新 action 名）；
 /// 本机自己加的其它 action 保留不动；内容没变不重写文件。
-fn prune_dir(dir: &std::path::Path, base: &std::path::Path, keep: &std::collections::HashSet<String>) {
+fn prune_dir(
+    dir: &Path,
+    base: &Path,
+    keep: &std::collections::HashSet<String>,
+    preserve_presets: bool,
+) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for e in rd.flatten() {
         let p = e.path();
+        let rel = p
+            .strip_prefix(base)
+            .map(|r| r.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        if preserve_presets && (rel == "presets" || rel.starts_with("presets/")) {
+            continue;
+        }
         if p.is_dir() {
-            prune_dir(&p, base, keep);
+            prune_dir(&p, base, keep, preserve_presets);
             if std::fs::read_dir(&p).map(|mut it| it.next().is_none()).unwrap_or(false) {
                 let _ = std::fs::remove_dir(&p);
             }
-        } else {
-            let rel = p
-                .strip_prefix(base)
-                .map(|r| r.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_default();
-            if !keep.contains(&rel) {
-                let _ = std::fs::remove_file(&p);
-            }
+        } else if !keep.contains(&rel) {
+            let _ = std::fs::remove_file(&p);
         }
     }
 }
 
-pub fn sync_builtin() -> std::io::Result<()> {
+/// 同步内置命令库到本机。
+/// `include_presets=false`（agent）：脚本和 manifest 照常落地，但 `presets/` 音频资源不内嵌解压，
+/// 保留本地缓存，由 `ensure_presets_cache` 按需从中心服务获取。
+pub fn sync_builtin(include_presets: bool) -> std::io::Result<()> {
     let p = crate::config::tools_path();
     let mut map: Map<String, Value> = match std::fs::read_to_string(&p) {
         Ok(s) => serde_json::from_str::<Value>(s.trim_start_matches('\u{feff}'))
@@ -169,6 +178,9 @@ pub fn sync_builtin() -> std::io::Result<()> {
         // 资源文件（脚本等）落到 <config_dir>/tools/<action>/
         let dir = tools_dir().join(b.action);
         for (rel, content) in b.files {
+            if !include_presets && rel.starts_with("presets/") {
+                continue;
+            }
             let fp = dir.join(rel);
             if let Some(parent) = fp.parent() {
                 let _ = std::fs::create_dir_all(parent);
@@ -180,11 +192,14 @@ pub fn sync_builtin() -> std::io::Result<()> {
                 std::fs::write(&fp, content)?;
             }
         }
-        // 内置命令目录归广播站管理：清掉旧版本遗留（或不在当前内嵌清单里）的文件
-        // 例：audio.play/presets 从 1..4.wav 改为 01_xxx~.wav 命名后，旧的文件不会被保留
-        let keep: std::collections::HashSet<String> =
-            b.files.iter().map(|(rel, _)| rel.to_string()).collect();
-        prune_dir(&dir, &dir, &keep);
+        // 内置命令目录归广播站管理：清掉旧版本遗留（或不在当前内嵌清单里）的文件；agent 保留 presets 缓存
+        let keep: std::collections::HashSet<String> = b
+            .files
+            .iter()
+            .filter(|(rel, _)| include_presets || !rel.starts_with("presets/"))
+            .map(|(rel, _)| rel.to_string())
+            .collect();
+        prune_dir(&dir, &dir, &keep, !include_presets);
         if let Ok(v) = serde_json::from_str::<Value>(b.manifest) {
             let prev = map.get(b.action).cloned();
             if prev.as_ref() != Some(&v) {
@@ -199,6 +214,167 @@ pub fn sync_builtin() -> std::io::Result<()> {
         std::fs::write(&p, body)?;
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 预设音频资源：中心服务提供，其它机器本地缓存（有缓存不发请求，没有才向中心获取）
+// ---------------------------------------------------------------------------
+
+pub fn preset_files() -> Vec<(String, &'static [u8])> {
+    let mut out: Vec<(String, &'static [u8])> = Vec::new();
+    for b in BUILTINS {
+        if b.action != "audio.play" {
+            continue;
+        }
+        for (rel, content) in b.files {
+            if let Some(name) = rel.strip_prefix("presets/") {
+                out.push((name.to_string(), *content));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+pub fn preset_display_name(file: &str) -> String {
+    let stem = file.rsplit_once('.').map(|(a, _)| a).unwrap_or(file);
+    let mut s = stem;
+    while let Some(c) = s.chars().next() {
+        if c.is_ascii_digit() || c == '_' || c == '-' || c == ' ' {
+            s = &s[c.len_utf8()..];
+        } else {
+            break;
+        }
+    }
+    if s.is_empty() {
+        file.to_string()
+    } else {
+        s.to_string()
+    }
+}
+
+pub fn presets_cache_dir() -> PathBuf {
+    tools_dir().join("audio.play").join("presets")
+}
+
+fn is_audio_file_name(name: &str) -> bool {
+    let Some((_, ext)) = name.rsplit_once('.') else { return false };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "wav" | "mp3" | "m4a" | "ogg" | "aac" | "flac"
+    )
+}
+
+/// 本地已有可用缓存（至少一个非空音频文件）→ true；不访问网络。
+pub fn has_presets_cache() -> bool {
+    let Ok(rd) = std::fs::read_dir(presets_cache_dir()) else { return false };
+    for e in rd.flatten() {
+        let p = e.path();
+        let name = p.file_name().and_then(|x| x.to_str()).unwrap_or("");
+        if p.is_file()
+            && is_audio_file_name(name)
+            && std::fs::metadata(&p).map(|m| m.len() > 0).unwrap_or(false)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn safe_preset_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.contains('\0')
+        && is_audio_file_name(name)
+}
+
+fn url_encode_component(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// 确保本机预设音频缓存存在：
+/// - 已有缓存 → 直接返回 Ok(false)，不向中心服务发任何请求
+/// - 没有缓存 → 向 hub 拉取 `/api/presets` + `/api/presets/file?name=...` 写入本地缓存，返回 Ok(true)
+pub fn ensure_presets_cache(hub: &str) -> Result<bool, String> {
+    if has_presets_cache() {
+        return Ok(false);
+    }
+    let base = hub.trim().trim_end_matches('/');
+    if base.is_empty() {
+        return Err("未配置 hub 地址".into());
+    }
+    let (code, body) = crate::http::request(
+        "GET",
+        &format!("{base}/api/presets"),
+        None,
+        std::time::Duration::from_secs(5),
+    )?;
+    if code != 200 {
+        return Err(format!("获取预设清单失败: HTTP {code}"));
+    }
+    let v: Value = serde_json::from_str(&body).map_err(|e| format!("预设清单解析失败: {e}"))?;
+    let arr = v
+        .get("presets")
+        .and_then(|x| x.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    for item in arr {
+        let file = item.get("file").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        if !safe_preset_name(&file) {
+            continue;
+        }
+        let url = format!(
+            "{base}/api/presets/file?name={}",
+            url_encode_component(&file)
+        );
+        let (c, bytes) = crate::http::request_bytes(
+            "GET",
+            &url,
+            None,
+            std::time::Duration::from_secs(10),
+        )?;
+        if c != 200 {
+            return Err(format!("下载预设 {file} 失败: HTTP {c}"));
+        }
+        files.push((file, bytes));
+    }
+    if files.is_empty() {
+        return Err("中心服务没有可用的预设音频".into());
+    }
+    let dir = presets_cache_dir();
+    let parent = dir.parent().ok_or("预设缓存路径无效")?;
+    std::fs::create_dir_all(parent).map_err(|e| format!("创建缓存目录失败: {e}"))?;
+    let tmp = parent.join(format!("presets.tmp.{}", std::process::id()));
+    if tmp.exists() {
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+    std::fs::create_dir_all(&tmp).map_err(|e| format!("创建临时缓存目录失败: {e}"))?;
+    for (name, bytes) in &files {
+        if let Err(e) = std::fs::write(tmp.join(name), bytes) {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return Err(format!("写入预设缓存 {name} 失败: {e}"));
+        }
+    }
+    if dir.exists() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    if let Err(e) = std::fs::rename(&tmp, &dir) {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(format!("保存预设缓存失败: {e}"));
+    }
+    Ok(true)
 }
 
 // --- 参数校验 -------------------------------------------------------------

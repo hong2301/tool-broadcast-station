@@ -27,8 +27,29 @@ case "$op" in
     out=$("$EXE" "-$op" 2>/dev/null)
     ;;
   on|off)
-    # 广播站 agent 是 launchd 后台上下文，TCC 会把 /bin/sh 当责任方直接拒绝；
-    # 交给 Terminal.app 新开窗口执行（TCC 责任方=Terminal，已有输入监控权限）。
+    # 触控板（trackpad / 触控板 / 内置触控板 key 如 0x05ac:0x0281:13:12）：
+    # macLock 内部通过 CGEventTap 拦截器工作，不依赖 hidutil 的 Input Monitoring TCC，
+    # 优先由本机 agent 直接执行 macLock（不弹 Terminal 窗口）；若直接执行失败再回退 Terminal 方式。
+    low_target=$(printf '%s' "$target" | tr '[:upper:]' '[:lower:]')
+    is_touchpad=0
+    case "$low_target" in
+      trackpad|触控板|*:触控板) is_touchpad=1 ;;
+      *:13:12) is_touchpad=1 ;;
+    esac
+    if [ "$is_touchpad" -eq 1 ]; then
+      if [ -n "$target" ]; then
+        out=$("$EXE" "-$op" "$target" 2>/dev/null)
+        rc=$?
+      else
+        out=$("$EXE" "-$op" 2>/dev/null)
+        rc=$?
+      fi
+      if [ "$rc" -eq 0 ] && [ -n "$out" ]; then
+        printf '%s\n' "$out"
+        exit 0
+      fi
+    fi
+    # 键盘/其他设备（或触控板直接执行失败）：交给 Terminal.app 新开窗口执行（TCC 责任方=Terminal）
     base="/tmp/broadcast_lock_$$_$(date +%s)"
     scriptf="${base}.sh"
     outfile="${base}.out"

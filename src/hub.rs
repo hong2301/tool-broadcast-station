@@ -429,6 +429,8 @@ impl Hub {
                 Reply::Bytes(200, "image/svg+xml", LOGO_SVG.as_bytes().to_vec())
             }
             ("GET", "/api/status") => self.status(),
+            ("GET", "/api/presets") => self.presets_manifest(),
+            ("GET", "/api/presets/file") => self.preset_file(req),
             ("GET", "/api/devices") => {
                 let inner = self.inner.lock().unwrap();
                 Reply::Json(200, json!({"ok": true, "devices": devices_json(&inner, now_ms())}))
@@ -466,6 +468,42 @@ impl Hub {
             ("POST", "/api/progress/delete") => self.delete_progress(req),
             _ => Reply::Json(404, json!({"ok": false, "error": "not_found"})),
         }
+    }
+
+    /// 中心服务提供预设音频资源清单（资源来自中心 exe 内嵌的 audio.play/presets）
+    fn presets_manifest(&self) -> Reply {
+        let list: Vec<Value> = crate::tools::preset_files()
+            .into_iter()
+            .enumerate()
+            .map(|(i, (file, bytes))| {
+                json!({
+                    "index": i + 1,
+                    "file": file,
+                    "name": crate::tools::preset_display_name(&file),
+                    "size": bytes.len()
+                })
+            })
+            .collect();
+        Reply::Json(200, json!({"ok": true, "presets": list}))
+    }
+
+    /// 中心服务按文件名返回预设音频资源字节（供没有缓存的终端拉取）
+    fn preset_file(&self, req: &Request) -> Reply {
+        let name = req.query_get("name").unwrap_or_default();
+        for (file, bytes) in crate::tools::preset_files() {
+            if file == name {
+                let ctype = match file.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()) {
+                    Some(e) if e == "mp3" => "audio/mpeg",
+                    Some(e) if e == "m4a" => "audio/mp4",
+                    Some(e) if e == "ogg" => "audio/ogg",
+                    Some(e) if e == "aac" => "audio/aac",
+                    Some(e) if e == "flac" => "audio/flac",
+                    _ => "audio/wav",
+                };
+                return Reply::Bytes(200, ctype, bytes.to_vec());
+            }
+        }
+        Reply::Json(404, json!({"ok": false, "error": "not_found"}))
     }
 
     fn status(&self) -> Reply {
