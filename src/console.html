@@ -71,7 +71,7 @@ button,input{font:inherit}
 }
 @media (hover:hover){ .tab:hover{color:var(--txt)} }
 .tab.on{color:#e2e2e2}
-.tab.hidden{display:none}
+.tab.hidden{display:none !important}
 .tab-ico{display:none; width:20px; height:20px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round}
 .tab-txt{display:inline}
 .hbtns{margin-left:auto; display:flex; align-items:center; gap:6px; flex:none}
@@ -909,6 +909,9 @@ output#volv, output#brv{
   var lastSavedSel = null;
   var screensLoading = false;
   var screensReady = false;   // 第一次读屏完成后才结束骨架屏
+  var consoleBooted = false;
+  var consoleBootPromise = null;
+  var bbRequested = false;
 
   var $ = function(id){ return document.getElementById(id); };
 
@@ -2996,6 +2999,8 @@ output#volv, output#brv{
   }
   function showModule(id, dir){
     if(!MODS[id]) id = 'console';
+    if(id === 'console') ensureConsoleLoaded();
+    else if(id === 'blackboard') ensureBlackboardLoaded();
     curMod = id;
     try{ localStorage.setItem('bs.mod', id); }catch(e){}
     Object.keys(MODS).forEach(function(k){
@@ -3507,7 +3512,8 @@ output#volv, output#brv{
       els.logbox.innerHTML = '';
       els.renderedLogs = 0;
     }
-    pmAppendLogs(els, logs);
+    // 折叠卡片先不创建日志 DOM（移动端 3 张×120 行日志会很慢）；展开时再由 pmSyncExpanded 懒加载
+    if(els.card.classList.contains('open')) pmAppendLogs(els, logs);
   }
   function pmClosedHeight(els){
     var cs = window.getComputedStyle(els.card);
@@ -3533,7 +3539,12 @@ output#volv, output#brv{
       els.card.classList.toggle('open', expanded);
       els.card.classList.toggle('closed', !expanded);
       els.card.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-      if(expanded) openCount++;
+      if(expanded){
+        openCount++;
+        var pt = progressTasks[id];
+        var plogs = (pt && Array.isArray(pt.logs)) ? pt.logs : [];
+        if(els.renderedLogs < plogs.length) pmAppendLogs(els, plogs);
+      }
     });
     if(fit && box.clientHeight > 0){
       var gap = 12, closedTotal = 0;
@@ -3739,33 +3750,58 @@ output#volv, output#brv{
     startAnim();
   })();
   async function boot(){
-    loadBlackboard();
     loadStatus();
     loadProgress();
-    // 首屏接口并行：devices / history / state 同时发起；拿到 devices 后立即并行读屏
-    var pDev = fetch('/api/devices').then(function(r){ return r.json(); }).catch(function(){ return {}; });
-    var pHist = fetch('/api/history').then(function(r){ return r.json(); }).catch(function(){ return {}; });
-    var pState = fetch('/api/state').then(function(r){ return r.json(); }).catch(function(){ return {}; });
-    var jd = await pDev;
-    if(jd && jd.ok) applyDevices(jd.devices || []); else applyDevices([]);
-    loadScreens();
-    var jh = await pHist;
-    if(jh && jh.ok){ history = jh.history || []; }
-    renderLog();
-    var js2 = await pState;
-    var stLast = null, stDl = null, stOk = false;
-    if(js2 && js2.ok){ stLast = js2.last || {}; stDl = js2.device_last || {}; stOk = true; }
-    // 设备 + 记忆都就位才结束骨架屏（避免先显默认全选再跳回记忆选中）
-    selectionReady = true;
-    if(stOk){ applyState(stLast, stDl, true); } else { renderDevices(); }
-    lastSavedSel = selKey();
-    document.body.classList.remove('loading');
+    // 只优先加载当前模块：中控台不活跃时不在后台跑设备/屏幕/卡片状态查询，避免占满连接拖慢进度监控
+    if(startMod === 'console'){
+      ensureConsoleLoaded();
+    } else {
+      document.body.classList.remove('loading');
+      if(startMod === 'blackboard') ensureBlackboardLoaded();
+    }
+  }
+
+  function ensureBlackboardLoaded(){
+    if(bbRequested) return;
+    bbRequested = true;
+    loadBlackboard();
+  }
+  function ensureConsoleLoaded(){
+    if(consoleBooted) return Promise.resolve();
+    if(consoleBootPromise) return consoleBootPromise;
+    document.body.classList.add('loading');
+    consoleBootPromise = (async function(){
+      // 中控台接口并行：devices / history / state 同时发起；拿到 devices 后立即并行读屏
+      var pDev = fetch('/api/devices').then(function(r){ return r.json(); }).catch(function(){ return {}; });
+      var pHist = fetch('/api/history').then(function(r){ return r.json(); }).catch(function(){ return {}; });
+      var pState = fetch('/api/state').then(function(r){ return r.json(); }).catch(function(){ return {}; });
+      var jd = await pDev;
+      if(jd && jd.ok) applyDevices(jd.devices || []); else applyDevices([]);
+      loadScreens();
+      var jh = await pHist;
+      if(jh && jh.ok){ history = jh.history || []; }
+      renderLog();
+      var js2 = await pState;
+      var stLast = null, stDl = null, stOk = false;
+      if(js2 && js2.ok){ stLast = js2.last || {}; stDl = js2.device_last || {}; stOk = true; }
+      // 设备 + 记忆都就位才结束骨架屏（避免先显默认全选再跳回记忆选中）
+      selectionReady = true;
+      if(stOk){ applyState(stLast, stDl, true); } else { renderDevices(); }
+      lastSavedSel = selKey();
+      consoleBooted = true;
+      consoleBootPromise = null;
+      document.body.classList.remove('loading');
+    })().catch(function(){
+      consoleBootPromise = null;
+      document.body.classList.remove('loading');
+    });
+    return consoleBootPromise;
   }
 
   var es = new EventSource('/api/events');
   es.onopen = function(){
     // SSE 连接（重）建立后补读一次黑板，避免刷新/断线期间漏掉刚写入的内容
-    setTimeout(function(){ loadBlackboard(true); }, 200);
+    if(bbRequested) setTimeout(function(){ loadBlackboard(true); }, 200);
   };
   es.onmessage = function(ev){
     try{
