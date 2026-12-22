@@ -22,6 +22,7 @@ const ICON_ICO: &[u8] = include_bytes!("assets/favicon.ico");
 const ICON_16: &[u8] = include_bytes!("assets/icon-16.png");
 const ICON_32: &[u8] = include_bytes!("assets/icon-32.png");
 const ICON_180: &[u8] = include_bytes!("assets/icon-180.png");
+const WORMHOLE_TRUST_ICON: &[u8] = include_bytes!("assets/wormhole/trust-180.png");
 const LOGO_SVG: &str = include_str!("assets/logo.svg");
 
 /// 控制台 HTML：
@@ -86,6 +87,55 @@ struct ProgressTask {
 }
 
 const PROGRESS_LOGS_MAX: usize = 120;
+const PROGRESS_DONE_TTL_MS: u64 = 24 * 60 * 60 * 1000;
+
+fn progress_is_done(t: &ProgressTask) -> bool {
+    if t.status.eq_ignore_ascii_case("done") {
+        return true;
+    }
+    match (t.current, t.total) {
+        (Some(cur), Some(total)) => total > 0.0 && cur >= total,
+        _ => false,
+    }
+}
+
+fn progress_created_at(t: &ProgressTask) -> u64 {
+    if t.started_at > 0 {
+        t.started_at
+    } else if t.first_at > 0 {
+        t.first_at
+    } else {
+        t.updated_at
+    }
+}
+
+fn progress_is_expired(t: &ProgressTask, now: u64) -> bool {
+    if !progress_is_done(t) {
+        return false;
+    }
+    let done_at = if t.updated_at > 0 { t.updated_at } else { progress_created_at(t) };
+    now.saturating_sub(done_at) >= PROGRESS_DONE_TTL_MS
+}
+
+/// 删除已完成超过 24h 的任务（从持久化状态移除）
+fn prune_progress_expired(inner: &mut Inner, now: u64) -> Vec<String> {
+    let expired: Vec<String> = inner
+        .progress
+        .iter()
+        .filter(|(_, t)| progress_is_expired(t, now))
+        .map(|(id, _)| id.clone())
+        .collect();
+    if expired.is_empty() {
+        return expired;
+    }
+    let set: std::collections::HashSet<&str> = expired.iter().map(|s| s.as_str()).collect();
+    inner.progress_order.retain(|id| !set.contains(id.as_str()));
+    for id in &expired {
+        inner.progress.remove(id);
+    }
+    save_progress(inner);
+    expired
+}
 
 fn num_val(x: f64) -> Value {
     if x.fract() == 0.0 && x.abs() < 9e15 {
@@ -242,6 +292,46 @@ fn blackboard_path() -> std::path::PathBuf {
 /// 进度监控任务卡持久化
 fn progress_path() -> std::path::PathBuf {
     crate::config::config_dir().join("progress.json")
+}
+
+/// 虫洞：项目链接列表
+fn wormhole_path() -> std::path::PathBuf {
+    crate::config::config_dir().join("wormhole.json")
+}
+
+fn default_wormhole_links() -> Vec<Value> {
+    vec![json!({
+        "name": "信任名单",
+        "url": "http://100.127.42.20:8767/",
+        "icon": "/api/wormhole/icon/trust"
+    })]
+}
+
+fn load_wormhole_links() -> Vec<Value> {
+    let Ok(s) = std::fs::read_to_string(wormhole_path()) else {
+        return default_wormhole_links();
+    };
+    let Ok(v) = serde_json::from_str::<Value>(s.trim_start_matches('\u{feff}')) else {
+        return Vec::new();
+    };
+    let arr = v
+        .get("links")
+        .and_then(|x| x.as_array())
+        .or_else(|| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for item in arr {
+        let name = item.get("name").and_then(|x| x.as_str()).unwrap_or("").trim();
+        let url = item.get("url").and_then(|x| x.as_str()).unwrap_or("").trim();
+        if name.is_empty() || url.is_empty() {
+            continue;
+        }
+        let icon = item.get("icon").and_then(|x| x.as_str()).unwrap_or("").trim();
+        let desc = item.get("desc").and_then(|x| x.as_str()).unwrap_or("").trim();
+        out.push(json!({"name": name, "url": url, "icon": icon, "desc": desc}));
+    }
+    out
 }
 
 fn save_progress(inner: &Inner) {
@@ -428,6 +518,11 @@ impl Hub {
             ("GET", "/logo.svg") => {
                 Reply::Bytes(200, "image/svg+xml", LOGO_SVG.as_bytes().to_vec())
             }
+            ("GET", "/api/wormhole/icon/trust") => {
+                Reply::Bytes(200, "image/png", WORMHOLE_TRUST_ICON.to_vec())
+            }
+            ("GET", "/api/wormhole") => self.get_wormhole(),
+            ("POST", "/api/wormhole") => self.set_wormhole(req),
             ("GET", "/api/status") => self.status(),
             ("GET", "/api/presets") => self.presets_manifest(),
             ("GET", "/api/presets/file") => self.preset_file(req),
@@ -468,6 +563,41 @@ impl Hub {
             ("POST", "/api/progress/delete") => self.delete_progress(req),
             _ => Reply::Json(404, json!({"ok": false, "error": "not_found"})),
         }
+    }
+
+    /// 虫洞：项目链接列表（文件 <config_dir>/wormhole.json，缺省时返回内置的信任名单）
+    fn get_wormhole(&self) -> Reply {
+        Reply::Json(200, json!({"ok": true, "links": load_wormhole_links()}))
+    }
+
+    fn set_wormhole(&self, req: &Request) -> Reply {
+        let v = req.json().unwrap_or(json!({}));
+        let arr = v
+            .get("links")
+            .and_then(|x| x.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut links: Vec<Value> = Vec::new();
+        for item in arr {
+            let name = item.get("name").and_then(|x| x.as_str()).unwrap_or("").trim();
+            let url = item.get("url").and_then(|x| x.as_str()).unwrap_or("").trim();
+            if name.is_empty() || url.is_empty() {
+                continue;
+            }
+            let icon = item.get("icon").and_then(|x| x.as_str()).unwrap_or("").trim();
+            let desc = item.get("desc").and_then(|x| x.as_str()).unwrap_or("").trim();
+            links.push(json!({"name": name, "url": url, "icon": icon, "desc": desc}));
+        }
+        let p = wormhole_path();
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let body = serde_json::to_string_pretty(&json!({"links": links})).unwrap_or_default();
+        if let Err(e) = std::fs::write(&p, body) {
+            return Reply::Json(500, json!({"ok": false, "error": e.to_string()}));
+        }
+        self.broadcast(&json!({"type": "wormhole", "links": links}));
+        Reply::Json(200, json!({"ok": true, "links": links}))
     }
 
     /// 中心服务提供预设音频资源清单（资源来自中心 exe 内嵌的 audio.play/presets）
@@ -679,19 +809,43 @@ impl Hub {
 
     /// 进度监控：读取当前任务卡列表（来自持久化状态）
     fn get_progress(&self) -> Reply {
-        let inner = self.inner.lock().unwrap();
-        let tasks: Vec<Value> = inner
-            .progress_order
-            .iter()
-            .filter_map(|id| inner.progress.get(id))
-            .map(|t| progress_task_json(t, true))
-            .collect();
+        let now = now_ms();
+        let (tasks, removed) = {
+            let mut inner = self.inner.lock().unwrap();
+            let removed = prune_progress_expired(&mut inner, now);
+            let mut list: Vec<&ProgressTask> = inner
+                .progress_order
+                .iter()
+                .filter_map(|id| inner.progress.get(id))
+                .collect();
+            // 按创建时间降序（最新在前）；已完成的任务排到最后
+            list.sort_by(|a, b| {
+                let ad = progress_is_done(a);
+                let bd = progress_is_done(b);
+                ad.cmp(&bd)
+                    .then(progress_created_at(b).cmp(&progress_created_at(a)))
+                    .then(b.updated_at.cmp(&a.updated_at))
+                    .then(a.task.cmp(&b.task))
+            });
+            let tasks: Vec<Value> = list.into_iter().map(|t| progress_task_json(t, true)).collect();
+            (tasks, removed)
+        };
+        for id in removed {
+            self.broadcast(&json!({"type": "progress_remove", "task": id}));
+        }
         Reply::Json(200, json!({"ok": true, "tasks": tasks}))
     }
 
     fn apply_progress_line(&self, parsed: ParsedLogLine) {
         let id = parsed.json_task.clone().unwrap_or_else(|| parsed.task.clone());
         let now = now_ms();
+        let removed = {
+            let mut inner = self.inner.lock().unwrap();
+            prune_progress_expired(&mut inner, now)
+        };
+        for rid in removed {
+            self.broadcast(&json!({"type": "progress_remove", "task": rid}));
+        }
         let at_ms = parsed.at_ms.unwrap_or(now);
         let log_entry = match &parsed.log_override {
             Some(m) => json!({

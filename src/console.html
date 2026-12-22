@@ -434,8 +434,7 @@ output#volv, output#brv{
   font-family:inherit; font-size:15px; line-height:1.65; outline:none;
   overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#333 transparent;}
 
-/* ---------- 进度监控 ---------- */
-.pmwrap{flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding:12px;
+/* ---------- 进度监控 ---------- */.pmwrap{flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding:12px;
   padding-bottom:calc(12px + var(--sab));
   scrollbar-width:thin; scrollbar-color:#333 transparent}
 .pmwrap::-webkit-scrollbar{width:6px}
@@ -486,6 +485,31 @@ output#volv, output#brv{
 .pmmenu .cmdmi.danger{color:#e06c6c}
 .pmconfirm-text{color:#bdbdbd; font-size:13px; line-height:1.5; margin:2px 0 6px; word-break:break-word}
 
+/* ---------- 虫洞（项目链接 / 内置浏览区） ---------- */
+.whwrap{flex:1; min-height:0; position:relative; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding:16px;
+  padding-left:calc(16px + var(--sal)); padding-right:calc(16px + var(--sar)); padding-bottom:calc(16px + var(--sab));
+  scrollbar-width:thin; scrollbar-color:#333 transparent}
+.whwrap::-webkit-scrollbar{width:6px}
+.whwrap::-webkit-scrollbar-thumb{background:#333; border-radius:3px}
+.whwrap.viewing{overflow:hidden; padding:0 !important}
+.whhome{max-width:1100px; width:100%; margin:0 auto; padding:4px 0 20px}
+.whgrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(76px,1fr)); gap:24px 10px; align-items:start; padding:8px 4px}
+.whapp{display:flex; flex-direction:column; align-items:center; gap:8px; border:0; background:none; padding:0; color:var(--txt); cursor:pointer; font:inherit; min-width:0; -webkit-tap-highlight-color:transparent; user-select:none}
+.whicon{width:64px; height:64px; border-radius:15px; overflow:hidden; background:#1c1c1c; display:flex; align-items:center; justify-content:center; border:1px solid rgba(255,255,255,.08); box-shadow:0 5px 14px rgba(0,0,0,.35); transition:transform .12s ease; flex:none}
+.whapp:active .whicon{transform:scale(.93)}
+.whicon img{width:100%; height:100%; object-fit:cover; display:block; border-radius:inherit}
+.whinit{width:100%; height:100%; display:flex; align-items:center; justify-content:center; font-size:28px; font-weight:600; color:#fff; background:linear-gradient(160deg,#4b5563,#1f2937)}
+.whaname{font-size:12px; line-height:1.3; color:#e0e0e0; text-align:center; max-width:84px; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; word-break:break-word}
+.whview{position:absolute; inset:0; background:#000; display:flex; flex-direction:column}
+.whview.hide{display:none}
+.whloading{position:absolute; inset:0; z-index:1; display:flex; align-items:center; justify-content:center; background:#000; pointer-events:none}
+.whloading.hide{display:none}
+.whframe{flex:1; width:100%; height:100%; border:0; background:#000; display:block}
+.whoverlay{position:absolute; left:12px; top:12px; z-index:2; display:flex; align-items:center; gap:8px; pointer-events:none}
+.whobtn{pointer-events:auto; width:34px; height:34px; border-radius:50%; border:1px solid rgba(255,255,255,.16); background:rgba(15,15,15,.72); -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); color:#fff; font-size:20px; line-height:1; display:inline-flex; align-items:center; justify-content:center; text-decoration:none; padding:0; cursor:pointer; box-shadow:0 4px 12px rgba(0,0,0,.4)}
+.whobtn:active{transform:scale(.94)}
+.whtitle{pointer-events:none; color:#fff; font-size:12px; padding:6px 10px; border-radius:999px; background:rgba(15,15,15,.62); -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); max-width:55vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+
 /* ---------- toast ---------- */
 #toast{
   position:fixed; left:50%; bottom:24px; transform:translateX(-50%) translateY(20px);
@@ -511,7 +535,7 @@ output#volv, output#brv{
     padding-top:calc(5px + var(--sat));
     padding-left:calc(14px + var(--sal));
     padding-right:calc(14px + var(--sar));}
-  .tab{padding:3px 0 5px; width:66px}
+  .tab{padding:3px 0 5px; width:58px; font-size:14px}
   /* iOS 聚焦输入框时 font-size < 16px 会自动放大页面 → 手机端输入框强制 16px */
   input[type=text]{font-size:16px}
   /* 手机端黑板 */
@@ -524,6 +548,13 @@ output#volv, output#brv{
     padding-left:calc(12px + var(--sal));
     padding-right:calc(12px + var(--sar));
     padding-bottom:calc(12px + var(--sab));}
+  .whwrap{padding:12px;
+    padding-left:calc(12px + var(--sal));
+    padding-right:calc(12px + var(--sar));
+    padding-bottom:calc(12px + var(--sab));}
+  .whhome{max-width:none}
+  .whgrid{gap:20px 8px; padding:8px 2px}
+  .whicon{width:60px; height:60px; border-radius:14px}
   .terminals{gap:8px}
   .term{padding:10px 12px}
   .ph{flex-wrap:wrap}
@@ -613,11 +644,13 @@ output#volv, output#brv{
   .btn.mini{padding:2px 8px}
   .btn.primary{padding:5px 12px}
 
-  .bbwrap,.pmwrap{
+  .bbwrap,.pmwrap,.whwrap{
     padding:12px calc(12px + var(--sar)) calc(12px + var(--sab)) 12px;
   }
   .bbtext{max-width:none; margin:0}
   .pmgrid{max-width:none}
+  .whhome{max-width:none}
+  .whwrap.viewing{padding:0 !important}
 
 }
 </style>
@@ -717,6 +750,7 @@ output#volv, output#brv{
     <button class="tab on" data-mod="console"><svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg><span class="tab-txt">中控台</span></button>
     <button class="tab hidden" data-mod="progress"><svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="20" x2="6" y2="14"/><line x1="12" y1="20" x2="12" y2="8"/><line x1="18" y1="20" x2="18" y2="4"/></svg><span class="tab-txt">进度监控</span></button>
     <button class="tab" data-mod="blackboard"><svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg><span class="tab-txt">黑板</span></button>
+    <button class="tab" data-mod="wormhole"><svg class="tab-ico" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4.75 3a2 9 0 1 0 0 18a2 9 0 1 0 0-18m6.5 4a1.5 5 0 1 0 0 10a1.5 5 0 1 0 0-10m5.5 2.5a1 2.5 0 1 0 0 5a1 2.5 0 1 0 0-5"/><path d="M4.75 3q7 4.75 12 6.5M4.75 21q7-4.75 12-6.5"/><path stroke-width="2" d="M21 12h.01"/></g></svg><span class="tab-txt">虫洞</span></button>
     <span class="tab-ind" id="tabind" aria-hidden="true"></span>
   </nav>
   <div class="hbtns">
@@ -842,6 +876,22 @@ output#volv, output#brv{
     <div class="bbwrap">
       <textarea id="bbtext" class="bbtext" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
       <div id="bbloading" class="bbloading"><span class="bbs"></span></div>
+    </div>
+  </section>
+  <section class="module hidden" id="mod-wormhole">
+    <div class="whwrap" id="whwrap">
+      <div class="whhome" id="whhome">
+        <div class="whgrid" id="whgrid"><div class="lockloading"><span class="lkspin"></span></div></div>
+      </div>
+      <div class="whview hide" id="whview">
+        <div class="whloading hide" id="whloading"><span class="bbs"></span></div>
+        <iframe id="whframe" class="whframe" allow="autoplay; fullscreen; clipboard-read; clipboard-write" referrerpolicy="no-referrer"></iframe>
+        <div class="whoverlay">
+          <button id="whback" class="whobtn" aria-label="返回虫洞列表" title="返回虫洞列表">‹</button>
+          <span class="whtitle" id="whtitle"></span>
+          <a id="whopen" class="whobtn" target="_blank" rel="noopener noreferrer" aria-label="新窗口打开" title="新窗口打开">↗</a>
+        </div>
+      </div>
     </div>
   </section>
 </main>
@@ -2984,9 +3034,105 @@ output#volv, output#brv{
     renderDevices();
   }
 
+  // ---------- 虫洞（项目链接 + 内置浏览区） ----------
+  var wormholeLinks = [];
+  var wormholeRequested = false;
+  var wormholeLoading = false;
+  var wormholeLoaded = false;
+  var whCurrent = null;
+  function whSafeHttpUrl(raw){
+    try{
+      var u = new URL(String(raw || ''), location.href);
+      if(u.protocol === 'http:' || u.protocol === 'https:') return u.href;
+    }catch(e){}
+    return '';
+  }
+  function whSafeIcon(raw){
+    var s = String(raw || '').trim();
+    if(!s) return '';
+    if(s.charAt(0) === '/' || /^https?:\/\//i.test(s) || /^data:image\//i.test(s)) return s;
+    return '';
+  }
+  function ensureWormholeLoaded(){
+    if(wormholeRequested) return;
+    wormholeRequested = true;
+    loadWormhole();
+  }
+  function loadWormhole(){
+    if(wormholeLoading) return;
+    wormholeLoading = true;
+    fetch('/api/wormhole').then(function(r){ return r.json(); }).then(function(j){
+      if(j && j.ok && Array.isArray(j.links)) wormholeLinks = j.links;
+    }).catch(function(){}).then(function(){
+      wormholeLoading = false;
+      wormholeLoaded = true;
+      renderWormhole();
+    });
+  }
+  function whIconHtml(l){
+    var name = String((l && l.name) || '');
+    var icon = whSafeIcon(l && l.icon);
+    var initial = name.trim().slice(0, 1).toUpperCase() || '?';
+    return '<span class="whicon">' +
+      (icon ? '<img src="' + esc(icon) + '" alt="" loading="lazy">' : '') +
+      '<span class="whinit"' + (icon ? ' style="display:none"' : '') + '>' + esc(initial) + '</span></span>';
+  }
+  function renderWormhole(){
+    var box = $('whgrid');
+    if(!box) return;
+    if(!wormholeLoaded){ box.innerHTML = '<div class="lockloading"><span class="lkspin"></span></div>'; return; }
+    if(!wormholeLinks.length){ box.innerHTML = '<div class="pmempty">还没有虫洞项目</div>'; return; }
+    box.innerHTML = wormholeLinks.map(function(l, i){
+      return '<button class="whapp" data-wh="' + i + '" title="' + esc(l.url || '') + '">' +
+        whIconHtml(l) + '<span class="whaname">' + esc(l.name || '') + '</span></button>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('.whapp'), function(b){
+      b.addEventListener('click', function(){
+        var i = parseInt(b.getAttribute('data-wh'), 10);
+        if(wormholeLinks[i]) whOpenApp(wormholeLinks[i]);
+      });
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('.whicon img'), function(img){
+      img.addEventListener('error', function(){
+        img.style.display = 'none';
+        var fb = img.nextElementSibling;
+        if(fb) fb.style.display = 'flex';
+      });
+    });
+  }
+  function whOpenApp(l){
+    var url = whSafeHttpUrl(l && l.url);
+    if(!url){ toast('链接地址无效'); return; }
+    whCurrent = l;
+    var t = $('whtitle'); if(t) t.textContent = l.name || '';
+    var op = $('whopen'); if(op) op.href = url;
+    var ld = $('whloading'); if(ld) ld.classList.remove('hide');
+    var fr = $('whframe'); if(fr) fr.src = url;
+    var v = $('whview'); if(v) v.classList.remove('hide');
+    var w = $('whwrap'); if(w) w.classList.add('viewing');
+  }
+  function whShowHome(){
+    whCurrent = null;
+    var ld = $('whloading'); if(ld) ld.classList.add('hide');
+    var v = $('whview'); if(v) v.classList.add('hide');
+    var w = $('whwrap'); if(w) w.classList.remove('viewing');
+    var fr = $('whframe'); if(fr) fr.src = 'about:blank';
+  }
+  (function(){
+    var b = $('whback');
+    if(b) b.addEventListener('click', whShowHome);
+    var fr = $('whframe');
+    if(fr) fr.addEventListener('load', function(){
+      var src = fr.getAttribute('src') || '';
+      if(!src || src === 'about:blank') return;
+      var ld = $('whloading');
+      if(ld) ld.classList.add('hide');
+    });
+  })();
+
   // ---------- 模块切换（head 不变，只切 body） ----------
-  var MODS = { console: 'mod-console', progress: 'mod-progress', blackboard: 'mod-blackboard' };
-  var MOD_ORDER = ['console', 'blackboard'];
+  var MODS = { console: 'mod-console', progress: 'mod-progress', blackboard: 'mod-blackboard', wormhole: 'mod-wormhole' };
+  var MOD_ORDER = ['console', 'blackboard', 'wormhole'];
   var curMod = 'console';
   function moveTabInd(){
     var nav = $('tabs'), ind = $('tabind');
@@ -3001,6 +3147,7 @@ output#volv, output#brv{
     if(!MODS[id]) id = 'console';
     if(id === 'console') ensureConsoleLoaded();
     else if(id === 'blackboard') ensureBlackboardLoaded();
+    else if(id === 'wormhole') ensureWormholeLoaded();
     curMod = id;
     try{ localStorage.setItem('bs.mod', id); }catch(e){}
     Object.keys(MODS).forEach(function(k){
@@ -3026,7 +3173,10 @@ output#volv, output#brv{
   Array.prototype.forEach.call(document.querySelectorAll('.tab'), function(b){
     b.addEventListener('click', function(){
       var id = b.getAttribute('data-mod');
-      if(id === curMod) return;
+      if(id === curMod){
+        if(id === 'wormhole' && whCurrent) whShowHome();
+        return;
+      }
       var d = MOD_ORDER.indexOf(id) - MOD_ORDER.indexOf(curMod);
       showModule(id, d >= 0 ? 1 : -1);
     });
@@ -3237,39 +3387,98 @@ output#volv, output#brv{
   var pmEls = {};
   var pmIdleTimers = {};
   var pmMenu = null, pmMenuFor = null, pmDelId = null;
-  function pmSavedOrder(){
-    try{ var a = JSON.parse(localStorage.getItem('bs.pmorder') || 'null'); return Array.isArray(a) ? a : []; }catch(e){ return []; }
+  var PM_DONE_TTL_MS = 24 * 60 * 60 * 1000;
+  var pmExpiryTimer = null;
+  function pmIsDone(t){
+    if(!t) return false;
+    if(String(t.status || '').toLowerCase() === 'done') return true;
+    return (typeof t.total === 'number' && t.total > 0 && typeof t.current === 'number' && t.current >= t.total);
   }
-  function pmSaveOrder(){
-    try{ localStorage.setItem('bs.pmorder', JSON.stringify(progressOrder)); }catch(e){}
+  function pmCreatedAt(t){
+    if(!t) return 0;
+    if(typeof t.started_at === 'number' && t.started_at > 0) return t.started_at;
+    if(typeof t.first_at === 'number' && t.first_at > 0) return t.first_at;
+    return (typeof t.updated_at === 'number') ? t.updated_at : 0;
+  }
+  function pmDoneAt(t){
+    if(!t) return 0;
+    if(typeof t.updated_at === 'number' && t.updated_at > 0) return t.updated_at;
+    return pmCreatedAt(t);
+  }
+  function pmIsExpired(t, now){
+    if(!pmIsDone(t)) return false;
+    return (now - pmDoneAt(t)) >= PM_DONE_TTL_MS;
+  }
+  function pmRefreshOrder(){
+    var now = Date.now();
+    var ids = Object.keys(progressTasks).filter(function(id){ return !pmIsExpired(progressTasks[id], now); });
+    ids.sort(function(a, b){
+      var ta = progressTasks[a], tb = progressTasks[b];
+      var da = pmIsDone(ta) ? 1 : 0, db = pmIsDone(tb) ? 1 : 0;
+      if(da !== db) return da - db;
+      var ca = pmCreatedAt(ta), cb = pmCreatedAt(tb);
+      if(ca !== cb) return cb - ca;
+      var ua = (ta && typeof ta.updated_at === 'number') ? ta.updated_at : 0;
+      var ub = (tb && typeof tb.updated_at === 'number') ? tb.updated_at : 0;
+      if(ua !== ub) return ub - ua;
+      return a < b ? -1 : (a > b ? 1 : 0);
+    });
+    progressOrder = ids;
+  }
+  function pmScheduleExpiry(){
+    if(pmExpiryTimer){ clearTimeout(pmExpiryTimer); pmExpiryTimer = null; }
+    var now = Date.now(), next = null;
+    Object.keys(progressTasks).forEach(function(id){
+      var t = progressTasks[id];
+      if(!pmIsDone(t)) return;
+      var exp = pmDoneAt(t) + PM_DONE_TTL_MS;
+      var left = exp - now;
+      if(left < 0) left = 0;
+      if(next === null || left < next) next = left;
+    });
+    if(next === null) return;
+    var delay = Math.max(1000, Math.min(next + 80, 3600000));
+    pmExpiryTimer = setTimeout(pmSweepExpired, delay);
+  }
+  function pmSweepExpired(){
+    pmExpiryTimer = null;
+    var now = Date.now(), changed = false;
+    Object.keys(progressTasks).forEach(function(id){
+      var t = progressTasks[id];
+      if(!pmIsExpired(t, now)) return;
+      var els = pmEls[id];
+      if(els && els.card && els.card.parentNode) els.card.parentNode.removeChild(els.card);
+      delete pmEls[id];
+      if(pmIdleTimers[id]){ clearTimeout(pmIdleTimers[id]); delete pmIdleTimers[id]; }
+      delete progressTasks[id];
+      delete pmTouched[id];
+      changed = true;
+    });
+    if(changed){
+      pmRefreshOrder();
+      renderProgress();
+      pmSyncTabs();
+    }
+    pmScheduleExpiry();
+  }
+  function pmOrderCards(){
+    var box = $('pmgrid');
+    if(!box) return;
+    progressOrder.forEach(function(id){
+      var els = pmEls[id];
+      if(els && els.card && els.card.parentNode === box) box.appendChild(els.card);
+    });
   }
   function pmCloseMenu(){
     if(pmMenu && pmMenu.parentNode) pmMenu.parentNode.removeChild(pmMenu);
     pmMenu = null; pmMenuFor = null;
-  }
-  function pmMoveTask(id, toFront){
-    var idx = progressOrder.indexOf(id);
-    if(idx < 0) return;
-    progressOrder.splice(idx, 1);
-    if(toFront) progressOrder.unshift(id); else progressOrder.push(id);
-    var box = $('pmgrid');
-    if(box){
-      progressOrder.forEach(function(tid){
-        var els = pmEls[tid];
-        if(els && els.card) box.appendChild(els.card);
-      });
-    }
-    pmSaveOrder();
-    pmSyncExpanded();
   }
   function pmOpenMenu(id, anchor){
     if(pmMenu && pmMenuFor === id){ pmCloseMenu(); return; }
     pmCloseMenu();
     var m = document.createElement('div');
     m.className = 'pmmenu';
-    m.innerHTML = '<button class="cmdmi" data-act="first">移到最前</button>' +
-      '<button class="cmdmi" data-act="last">移到最末</button>' +
-      '<button class="cmdmi danger" data-act="del">删除</button>';
+    m.innerHTML = '<button class="cmdmi danger" data-act="del">删除</button>';
     document.body.appendChild(m);
     pmMenu = m; pmMenuFor = id;
     var r = anchor.getBoundingClientRect();
@@ -3283,9 +3492,7 @@ output#volv, output#brv{
         e.stopPropagation();
         var act = b.getAttribute('data-act');
         pmCloseMenu();
-        if(act === 'first') pmMoveTask(id, true);
-        else if(act === 'last') pmMoveTask(id, false);
-        else if(act === 'del') pmAskDelete(id);
+        if(act === 'del') pmAskDelete(id);
       });
     });
   }
@@ -3293,7 +3500,7 @@ output#volv, output#brv{
     var has = progressOrder.length > 0;
     var btn = document.querySelector('.tab[data-mod="progress"]');
     if(btn) btn.classList.toggle('hidden', !has);
-    MOD_ORDER = has ? ['console', 'progress', 'blackboard'] : ['console', 'blackboard'];
+    MOD_ORDER = has ? ['console', 'progress', 'blackboard', 'wormhole'] : ['console', 'blackboard', 'wormhole'];
     if(!has && curMod === 'progress'){ showModule('console'); return; }
     moveTabInd();
   }
@@ -3304,11 +3511,10 @@ output#volv, output#brv{
     if(pmIdleTimers[id]){ clearTimeout(pmIdleTimers[id]); delete pmIdleTimers[id]; }
     delete progressTasks[id];
     delete pmTouched[id];
-    var idx = progressOrder.indexOf(id);
-    if(idx >= 0) progressOrder.splice(idx, 1);
-    pmSaveOrder();
+    pmRefreshOrder();
     renderProgress();
     pmSyncTabs();
+    pmScheduleExpiry();
   }
   function pmAskDelete(id){
     var t = progressTasks[id];
@@ -3588,6 +3794,7 @@ output#volv, output#brv{
       var t = progressTasks[id];
       if(t) pmUpdateCard(id, t);
     });
+    pmOrderCards();
     pmSyncExpanded();
   }
   function applyProgressSnapshot(list){
@@ -3600,25 +3807,18 @@ output#volv, output#brv{
     progressOrder = [];
     (list || []).forEach(function(t){
       if(!t || !t.task) return;
-      if(!progressTasks[t.task]) progressOrder.push(t.task);
       t.logs = Array.isArray(t.logs) ? t.logs.slice(-150) : [];
       progressTasks[t.task] = t;
     });
-    var saved = pmSavedOrder();
-    if(saved.length){
-      var ordered = [];
-      saved.forEach(function(id){ if(progressTasks[id] && ordered.indexOf(id) < 0) ordered.push(id); });
-      progressOrder.forEach(function(id){ if(ordered.indexOf(id) < 0) ordered.push(id); });
-      progressOrder = ordered;
-    }
+    pmRefreshOrder();
     renderProgress();
     pmSyncTabs();
+    pmScheduleExpiry();
   }
   function upsertProgressTask(t, log){
     if(!t || !t.task) return;
     var old = progressTasks[t.task];
     var isNew = !old;
-    if(isNew) progressOrder.push(t.task);
     var logs = old && Array.isArray(old.logs) ? old.logs : [];
     if(log){
       logs = logs.concat([log]);
@@ -3626,11 +3826,12 @@ output#volv, output#brv{
     }
     t.logs = logs;
     progressTasks[t.task] = t;
+    pmRefreshOrder();
     pmUpdateCard(t.task, t);
-    if(isNew){
-      pmSyncExpanded();
-      pmSyncTabs();
-    }
+    pmOrderCards();
+    if(isNew) pmSyncTabs();
+    pmSyncExpanded();
+    pmScheduleExpiry();
   }
   var pmResizeT = null;
   window.addEventListener('resize', function(){
@@ -3758,6 +3959,7 @@ output#volv, output#brv{
     } else {
       document.body.classList.remove('loading');
       if(startMod === 'blackboard') ensureBlackboardLoaded();
+      else if(startMod === 'wormhole') ensureWormholeLoaded();
     }
   }
 
@@ -3812,6 +4014,7 @@ output#volv, output#brv{
       else if(m.type === 'blackboard'){ applyBlackboard(m.text || '', m.op || 'replace', m.added || ''); }
       else if(m.type === 'progress'){ upsertProgressTask(m.task, m.log); }
       else if(m.type === 'progress_remove'){ pmRemoveTask(m.task); }
+      else if(m.type === 'wormhole'){ wormholeLinks = Array.isArray(m.links) ? m.links : []; wormholeLoaded = true; wormholeRequested = true; renderWormhole(); }
     }catch(e){}
   };
   es.onerror = function(){ /* EventSource 自动重连 */ };
