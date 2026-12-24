@@ -62,17 +62,40 @@ hub 监听 `listen`（默认 `0.0.0.0:45790`）。所有请求/响应都是 JSON
 - 变化时 hub 会向 SSE 推 `{"type":"state","last":…,"device_last":…}`。
 
 ### `GET /api/events`（SSE）
-`text/event-stream`，无事件时每 15s 一个 `: hb` 注释行。事件三种：
+`text/event-stream`，无事件时每 15s 一个 `: hb` 注释行。事件类型：
 
 ```
-data: {"type":"state","last":{…},"device_last":{…}}
+{"type":"state","last":{…},"device_last":{…}}
+{"type":"devices","devices":[…同 /api/devices…]}
+{"type":"command","record":{…同 history 里的单条记录…}}
+{"type":"blackboard","op":"replace|append","text":"…","added":"…"}
+{"type":"progress","task":{…卡片状态…},"log":{…日志行…}}
+{"type":"progress_remove","task":"task_id"}
+{"type":"wormhole","links":[{name,url,icon,desc}]}
 ```
 
-```
-data: {"type":"devices","devices":[…同 /api/devices…]}
+---
 
-data: {"type":"command","record":{…同 history 里的单条记录…}}
-```
+## 2.5 黑板 / 进度监控 / 虫洞 / 预设资源
+
+### 黑板
+- `GET /api/blackboard` → `{"ok":true,"text":"…"}`
+- `POST /api/blackboard` body `{"text":"…"}`：整体替换，落盘 `blackboard.txt` 并 SSE `blackboard`
+- `POST /api/blackboard/append` body `{"text":"…"}`：追加到末尾
+
+### 进度监控
+- `GET /api/progress` → `{"ok":true,"tasks":[…]}`：任务按创建时间（`started_at`）**降序**（最新在前），已完成（`status=done` 或 `current>=total`）统一排最后；任何任务超过 24h 没有任何更新（`updated_at`，不限状态/含已完成）自动从持久化与返回中清理
+- `POST /api/progress`（或 `/api/progress/log`）：一次上报一个 JSON `{task,current,total?,status?,name?,note?,log?,ts?,level?}`
+- `POST /api/progress/delete` body `{"task":"id"}`：删除任务卡（该 task 后续上报忽略至 hub 重启）
+
+### 虫洞
+- `GET /api/wormhole` → `{"ok":true,"links":[{name,url,icon,desc}]}`（文件缺失时返回内置默认「信任名单」）
+- `POST /api/wormhole` body `{"links":[…]}`：保存到 `<config_dir>/wormhole.json` 并 SSE `wormhole`
+- `GET /api/wormhole/icon/trust` → 信任名单 app 图标 180×180 PNG
+
+### 预设音频资源
+- `GET /api/presets` → `{"ok":true,"presets":[{index,file,name,size}]}`
+- `GET /api/presets/file?name=<文件名>` → 二进制音频（agent 本地无缓存时拉取到 `tools/audio.play/presets/`，有缓存不请求）
 
 ---
 
@@ -85,7 +108,7 @@ data: {"type":"command","record":{…同 history 里的单条记录…}}
 { "action": "audio.volume",
   "params": { "level": 40 },
   "targets": ["sun", "comet"],     // 或 "all"；数组元素可以是 device_id 也可以是设备名
-  "wait_ms": 3000,                // 最多等多久回执（默认 3000，上限 15000）
+  "wait_ms": 3000,                // 最多等多久回执（默认 3000，上限 30000）
   "quiet": false }                 // true = 查询型动作（如 display.screens）：照常返回 results，
                                    //        但不计入历史、不改“上次参数”记忆、不推 SSE
 ```

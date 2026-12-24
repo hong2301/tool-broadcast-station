@@ -110,14 +110,11 @@ fn progress_created_at(t: &ProgressTask) -> u64 {
 }
 
 fn progress_is_expired(t: &ProgressTask, now: u64) -> bool {
-    if !progress_is_done(t) {
-        return false;
-    }
-    let done_at = if t.updated_at > 0 { t.updated_at } else { progress_created_at(t) };
-    now.saturating_sub(done_at) >= PROGRESS_DONE_TTL_MS
+    let updated = if t.updated_at > 0 { t.updated_at } else { progress_created_at(t) };
+    now.saturating_sub(updated) >= PROGRESS_DONE_TTL_MS
 }
 
-/// 删除已完成超过 24h 的任务（从持久化状态移除）
+/// 删除超过 24h 没有任何更新的任务（不论状态，已完成也包括），从持久化状态移除
 fn prune_progress_expired(inner: &mut Inner, now: u64) -> Vec<String> {
     let expired: Vec<String> = inner
         .progress

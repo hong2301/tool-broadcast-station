@@ -53,7 +53,15 @@ broadcast_station
 | **音量** | 选目标 → 拖滑块 → 应用。目标设备立刻执行 |
 | **亮度** | 选目标 → 拖滑块 → 应用。下面列出目标设备的**屏幕 chip**（名字 + 当前亮度；不受控的虚线置灰）；默认勾选所有可控屏，点 chip 可取消；应用时按设备分别发（全选屏 = `all`，只选部分 = 逐屏 `screen` 序号/设备名）；`刷新屏幕` 重新读 |
 | **播放声音** | 输入文字 → ▶ 播放 → 目标电脑用系统语音读出来 |
+| **背光控制** | 真正关/开屏幕背光（不走亮度 0/屏幕灯）：`list` 列屏幕及是否已关；`on`/`off` 可按屏幕 id 指定，默认全部。Windows 多屏逐屏禁用/恢复显示输出（失败回退 SetDisplayConfig extend，单屏 SC_MONITORPOWER 兜底）；macOS 用 DisplayServices 亮度 0/恢复上次亮度。卡片按屏幕显示 iOS 风格选择 chip，操作时按钮和状态原地 loading，完成后自动 list 更新 |
+| **盒盖睡眠** | 笔记本盒盖时是否睡眠（`power.lid`，打开=不睡眠/关闭=正常睡眠；台式机返回不支持） |
+| **RustDesk启动器 / DeskFlow启动器** | 查看安装/运行状态并启动/关闭；`rustdesk on` 会先关闭 DeskFlow，控制台同步刷新其状态 |
+| **设备锁** | 锁/解锁内置或外接键鼠设备（`device.lock`，调本机已部署 windowLock/macLock）；macOS 触控板按屏幕 key `target=0x05ac:0x0281:13:12` 传给 macLock |
+| **进度监控** | 任务卡片：有总数显示进度条/百分比/ETA/速率，无总数显示大数字；点击展开日志（折叠卡片日志懒加载）；按创建时间**最新在前**，已完成（done 或 current>=total）统一置底；任何任务超过 24h 没有任何更新（含已完成）自动消失；卡片标题菜单可删除 |
+| **黑板** | 全黑记事本（textarea），输入自动保存，多端通过 SSE 同步 |
+| **虫洞** | 其他项目的入口：iOS 风格圆角 app 图标网格（图标+名字）；点击 app 后虫洞 body 变为内嵌 iframe 浏览区（页面加载转圈；每次点击会带时间戳重拉该 app 图标，无 icon 时自动尝试站点 `/apple-touch-icon.png`；再次点顶栏「虫洞」tab 返回 app 列表，无浮层按钮；当前打开的 app 记在 `localStorage['bs.whapp']`，刷新/再打开虫洞自动恢复，返回列表时清除）。默认内置「信任名单」（微信控制器 web 应用，Tailscale 入口）；配置走 `/api/wormhole` / `<config>/wormhole.json` |
 | **最近操作** | 每条指令的回执聚合：哪台 ✓ / ✗（offline / not_supported / 超时…） |
+| **布局** | 顶栏含 固定布局（固定后旋屏保持当前布局，再点恢复）/ 刷新；横竖屏卡片排序独立保存；卡片标题栏长按 1 秒后才允许拖动排序；支持横屏侧栏+双列布局、通用 CSS env 安全区按旋转方向映射 |
 
 **记忆**：hub 会把最后一次操作的值存在 `hub_state.json`（也通过 `/api/state` 给控制台）：
 刷新页面 / 换一台浏览器打开，音量滑块回到上次数值、播放文本框回到上次内容、目标选择也恢复；
@@ -91,6 +99,12 @@ broadcast_station
 | `tools.json` | 本机可执行命令白名单（首次运行自动生成音量 / 朗读两条） |
 | `tools\*.ps1` | Windows 默认工具脚本（音量、朗读） |
 | `hub_state.json`（仅 hub） | 控制台“记忆”：上次调用的参数/目标选择 + 每台设备上次成功的参数 |
+| `blackboard.txt`（仅 hub） | 黑板文本 |
+| `progress.json`（仅 hub） | 进度监控任务卡 + 最近 120 条日志（重启持久化；超过 24h 无更新自动清理） |
+| `wormhole.json`（仅 hub） | 虫洞项目链接列表 `{"links":[{name,url,icon,desc}]}`；缺省时返回内置「信任名单」入口 |
+| `backlight_state.json` | 本机显示背光状态：Windows 保存各屏 `mon_id`/原 DEVMODE/开关状态；macOS 保存上次非零亮度 |
+| `logs/oplog.jsonl`（仅 hub） | 指令历史持久化 |
+| `tools/` | 本机内置命令落地目录（脚本/资源）；agent 预设音频缓存位于 `tools/audio.play/presets`，有缓存不再访问 hub |
 | 日志 | 开发版（debug）→ 项目 `logs/`；打包版（release）→ exe 同级 `logs/` |
 
 `config.json` 例子：
@@ -218,14 +232,13 @@ broadcast_station/
 │   ├── console.html           控制台 UI（内嵌，响应式）
 │   ├── agent.rs               终端：join / report / 长轮询 / 执行 / 回执
 │   ├── tools.rs               参数校验 + argv 执行 + 统一 {code,msg,result} + 内置命令同步
-│   ├── autostart.rs           --install 开机自启（Run 键 / LaunchAgent）
-│   ├── assets/                logo.svg + icon-16/32/64/180.png + favicon.ico（内嵌体现）
+│   ├── autostart.rs           --install 开机自启（Windows 计划任务最高权限 / macOS LaunchAgent）
+│   ├── assets/                logo.svg + icon-16/32/64/180.png + favicon.ico + wormhole/trust-180.png（内嵌）
 │   └── commands/              ★ 内置命令库（一条命令一个目录，随 exe 嵌入）
 │       ├── README.md              固定格式/输出结构/跨平台约定 + 怎么加命令
-│       ├── audio.volume/          command.json + windows/set_volume.ps1
-│       ├── audio.speak/           command.json + windows/speak.ps1
-│       └── display.brightness/    command.json + windows/ set_brightness.ps1 · macos/ brightness.sh+swift · linux/ brightness.sh
-│       └── display.screens/       command.json + windows/list_screens.ps1 · macos/screens.sh · linux/screens.sh
+│       ├── audio.volume/          audio.speak/ · audio.play/（含 presets 音频）· audio.presets/
+│       ├── display.brightness/    display.screens/ · display.lamp/ · display.backlight/
+│       └── power.lid/ · rustdesk/ · deskflow/ · device.lock/
 ├── build.rs                   把 src/commands/ 嵌进 exe
 ├── docs/                      设计文档与 API 说明
 ├── data/                      示例配置（config.example.json）
@@ -254,14 +267,17 @@ src/commands/audio.volume/
 - **参数统一**（`params` 声明一次、站内校验）· **输出统一** `{code,msg,result}`
   （0 成功 / >0 命令自己的 / <0 站错误码 -1..-6，`result` 可为 null）· **跨平台优先**
   （能三端通用就写数组，必须分端写按平台对象 + `<平台>/` 子目录；做不了的平台省略 → `-4`）
-- 当前内置：`audio.volume`（音量）、`audio.speak`（朗读）、`audio.play`（预设音频）、`audio.presets`（列预设音频：读 audio.play/presets 目录）、
-  `display.brightness`（亮度 0-100，可按屏幕：`screen` = `all`/序号/设备名/友好名）、
-  `display.screens`（列屏）、`display.lamp`（屏幕当灯，调外部已部署的 screen-lamp 工具）、
-  `device.lock`（设备锁，调外部已部署的 windowLock / macLock；macOS 上锁定/解锁因 TCC 输入监控权限经 Terminal.app 新开窗口执行，状态只读直连）
-  完整格式与加新命令步骤见 [`src/commands/README.md`](src/commands/README.md)
+- 当前内置（12 个）：`audio.volume`（音量）、`audio.speak`（朗读）、`audio.play`（预设音频）、`audio.presets`（列预设音频）、
+  `display.brightness`（亮度 0-100，可按屏幕）、`display.screens`（列屏）、`display.lamp`（屏幕当灯，调外部 screen-lamp）、
+  `display.backlight`（背光控制：`op=list|on|off` + 可选 `screen` 屏幕稳定 id；Windows 逐屏禁用/恢复显示输出/单屏系统屏保兜底，macOS DisplayServices 亮度 0/恢复）、
+  `power.lid`（盒盖睡眠：`op=status/on/off`）、`rustdesk` / `deskflow`（启动器：`status/on/off`）、
+  `device.lock`（设备锁，调外部 windowLock / macLock；mac 触控板 target 用真实 group key `0x05ac:0x0281:13:12`，先本地直接执行 macLock 失败才回退 Terminal；状态/列表只读直连）
+- 预设音频资源中心化：`audio.play/presets` 的 wav 资源由 hub 提供（`GET /api/presets`、`/api/presets/file?name=...`）；终端启动/执行 audio 命令前只在**本地没有缓存**时向 hub 拉取到 `tools/audio.play/presets/`，有缓存不发请求。
+- 完整格式与加新命令步骤见 [`src/commands/README.md`](src/commands/README.md)
 
 ## 尚未做
 
 - 托盘图标 / 一键打开控制台（现在直接浏览器访问 URL）
 - 鉴权 / 邀请码（当前无鉴权）
 - 进程管理、待办事项等模块
+- 虫洞链接的图形化编辑界面（目前用 `POST /api/wormhole` 或编辑 `wormhole.json`）
