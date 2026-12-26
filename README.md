@@ -55,7 +55,7 @@ broadcast_station
 | **播放声音** | 输入文字 → ▶ 播放 → 目标电脑用系统语音读出来 |
 | **背光控制** | 真正关/开屏幕背光（不走亮度 0/屏幕灯）：`list` 列屏幕及是否已关；`on`/`off` 可按屏幕 id 指定，默认全部。Windows 多屏逐屏禁用/恢复显示输出（失败回退 SetDisplayConfig extend，单屏 SC_MONITORPOWER 兜底）；macOS 用 DisplayServices 亮度 0/恢复上次亮度。卡片按屏幕显示 iOS 风格选择 chip，操作时按钮和状态原地 loading，完成后自动 list 更新 |
 | **盒盖睡眠** | 笔记本盒盖时是否睡眠（`power.lid`，打开=不睡眠/关闭=正常睡眠；台式机返回不支持） |
-| **RustDesk启动器 / DeskFlow启动器** | 查看安装/运行状态并启动/关闭；`rustdesk on` 会先关闭 DeskFlow，控制台同步刷新其状态 |
+| **应用启动器** | 合并 RustDesk / DeskFlow / WorkBuddy 三个启动器到一张卡片：三行应用，每行显示选中在线终端的名字标签（运行中绿色，未运行/未安装灰色），打开/关闭作用于选中且支持该应用的终端；`rustdesk on` 会先关闭 DeskFlow 并刷新其状态；WorkBuddy 三台均已安装 |
 | **设备锁** | 锁/解锁内置或外接键鼠设备（`device.lock`，调本机已部署 windowLock/macLock）；macOS 触控板按屏幕 key `target=0x05ac:0x0281:13:12` 传给 macLock |
 | **进度监控** | 任务卡片：有总数显示进度条/百分比/ETA/速率，无总数显示大数字；点击展开日志（折叠卡片日志懒加载）；按创建时间**最新在前**，已完成（done 或 current>=total）统一置底；任何任务超过 24h 没有任何更新（含已完成）自动消失；卡片标题菜单可删除 |
 | **黑板** | 全黑记事本（textarea），输入自动保存，多端通过 SSE 同步 |
@@ -238,7 +238,7 @@ broadcast_station/
 │       ├── README.md              固定格式/输出结构/跨平台约定 + 怎么加命令
 │       ├── audio.volume/          audio.speak/ · audio.play/（含 presets 音频）· audio.presets/
 │       ├── display.brightness/    display.screens/ · display.lamp/ · display.backlight/
-│       └── power.lid/ · rustdesk/ · deskflow/ · device.lock/
+│       └── power.lid/ · rustdesk/ · deskflow/ · workbuddy/ · device.lock/
 ├── build.rs                   把 src/commands/ 嵌进 exe
 ├── docs/                      设计文档与 API 说明
 ├── data/                      示例配置（config.example.json）
@@ -267,10 +267,10 @@ src/commands/audio.volume/
 - **参数统一**（`params` 声明一次、站内校验）· **输出统一** `{code,msg,result}`
   （0 成功 / >0 命令自己的 / <0 站错误码 -1..-6，`result` 可为 null）· **跨平台优先**
   （能三端通用就写数组，必须分端写按平台对象 + `<平台>/` 子目录；做不了的平台省略 → `-4`）
-- 当前内置（12 个）：`audio.volume`（音量）、`audio.speak`（朗读）、`audio.play`（预设音频）、`audio.presets`（列预设音频）、
+- 当前内置（13 个）：`audio.volume`（音量）、`audio.speak`（朗读）、`audio.play`（预设音频）、`audio.presets`（列预设音频）、
   `display.brightness`（亮度 0-100，可按屏幕）、`display.screens`（列屏）、`display.lamp`（屏幕当灯，调外部 screen-lamp）、
   `display.backlight`（背光控制：`op=list|on|off` + 可选 `screen` 屏幕稳定 id；Windows 逐屏禁用/恢复显示输出/单屏系统屏保兜底，macOS DisplayServices 亮度 0/恢复）、
-  `power.lid`（盒盖睡眠：`op=status/on/off`）、`rustdesk` / `deskflow`（启动器：`status/on/off`）、
+  `power.lid`（盒盖睡眠：`op=status/on/off`）、`rustdesk` / `deskflow` / `workbuddy`（启动器：`status/on/off`，控制台合并为应用启动器卡片）、
   `device.lock`（设备锁，调外部 windowLock / macLock；mac 触控板 target 用真实 group key `0x05ac:0x0281:13:12`，先本地直接执行 macLock 失败才回退 Terminal；状态/列表只读直连）
 - 预设音频资源中心化：`audio.play/presets` 的 wav 资源由 hub 提供（`GET /api/presets`、`/api/presets/file?name=...`）；终端启动/执行 audio 命令前只在**本地没有缓存**时向 hub 拉取到 `tools/audio.play/presets/`，有缓存不发请求。
 - 完整格式与加新命令步骤见 [`src/commands/README.md`](src/commands/README.md)

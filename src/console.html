@@ -285,6 +285,14 @@ body.loading #cmdcols{display:none}
 .rdstate.on{color:#30d158}
 .rdstate.off{color:#6a6a6a}
 .rdmsg{flex:none; color:#9a9a9a; font-size:12px; white-space:nowrap}
+.approw{display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:7px 0; min-width:0}
+.approw + .approw{border-top:1px solid #161616}
+.appname{flex:none; width:80px; color:#d8d8d8; font-size:13px; font-weight:600; white-space:nowrap}
+.apptags{flex:1 1 90px; min-width:0; display:flex; flex-wrap:wrap; gap:8px; align-items:center}
+.apptag{display:inline-flex; align-items:center; padding:1px 2px; border:0; background:none; color:#6a6a6a; font-size:12px; line-height:1.4; max-width:100px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.apptag.on{color:#30d158}
+.apptag.pending{opacity:.55}
+.appops{flex:none; display:inline-flex; gap:6px; margin-left:auto}
 /* ---------- 设备锁 ---------- */
 .lockdev{margin-top:8px; border-top:1px solid #161616; padding-top:8px}
 .lockdev:first-child{margin-top:0; border-top:0; padding-top:0}
@@ -476,6 +484,12 @@ output#volv, output#brv{
 .pmlogbox::-webkit-scrollbar-thumb{background:#333; border-radius:3px}
 .pmlogline{white-space:pre-wrap; word-break:break-all}
 .pmlogline.prog{color:#5f5f5f}
+.pmlogline.lvl-warn{color:#f5b942}
+.pmlogline.lvl-warn .pmlogt{color:#a98542}
+.pmlogline.lvl-warn .pmlogl{color:#f5b942}
+.pmlogline.lvl-error{color:#ff6b63}
+.pmlogline.lvl-error .pmlogt{color:#a84d48}
+.pmlogline.lvl-error .pmlogl{color:#ff6b63}
 .pmlogt{color:#555; margin-right:6px}
 .pmlogl{color:#777; margin-right:6px}
 .pmnodata{color:#5f5f5f}
@@ -846,14 +860,9 @@ output#volv, output#brv{
       <div class="ctrl"><div id="lidlist"><div class="lockempty">暂无选择终端</div></div></div>
     </div>
 
-    <div class="panel" data-cmd="rustdesk">
-      <div class="ph"><span>RustDesk启动器</span></div>
-      <div class="ctrl"><div id="rdlist"><div class="lockempty">暂无选择终端</div></div></div>
-    </div>
-
-    <div class="panel" data-cmd="deskflow">
-      <div class="ph"><span>DeskFlow启动器</span></div>
-      <div class="ctrl"><div id="dflist"><div class="lockempty">暂无选择终端</div></div></div>
+    <div class="panel" data-cmd="apps">
+      <div class="ph"><span>应用启动器</span></div>
+      <div class="ctrl"><div id="appslist"><div class="lockempty">暂无选择终端</div></div></div>
     </div>
 
     <div class="panel" data-cmd="lock">
@@ -983,6 +992,7 @@ output#volv, output#brv{
     if(a === 'power.lid') return '盒盖睡眠';
     if(a === 'rustdesk') return 'RustDesk启动器';
     if(a === 'deskflow') return 'DeskFlow启动器';
+    if(a === 'workbuddy') return 'WorkBuddy启动器';
     return a;
   }
   function toolLabel(action){
@@ -1030,6 +1040,7 @@ output#volv, output#brv{
       syncLidUI();
       syncRdUI();
       syncDfUI();
+      syncWbUI();
       syncBlUI();
       renderLog();
       loadAudioPresets();
@@ -1067,6 +1078,7 @@ output#volv, output#brv{
     syncLidUI();
     syncRdUI();
     syncDfUI();
+    syncWbUI();
     syncBlUI();
     renderLog();
     saveSelection();
@@ -1346,7 +1358,7 @@ output#volv, output#brv{
           for(var k2 in cur) nr[k2] = cur[k2];
           nr.result = nres;
           dfStatus[did] = nr;
-          renderDf();
+          renderApps();
         }
         refreshDfStatus(did);
       });
@@ -1676,6 +1688,7 @@ output#volv, output#brv{
     delete lidStatus[id];
     delete rdStatus[id];
     delete dfStatus[id];
+    delete wbStatus[id];
     delete blStatus[id];
     delete lidWaiting[id];
   }
@@ -1684,6 +1697,7 @@ output#volv, output#brv{
     Object.keys(lidStatus).forEach(function(k){ delete lidStatus[k]; });
     Object.keys(rdStatus).forEach(function(k){ delete rdStatus[k]; });
     Object.keys(dfStatus).forEach(function(k){ delete dfStatus[k]; });
+    Object.keys(wbStatus).forEach(function(k){ delete wbStatus[k]; });
     Object.keys(blStatus).forEach(function(k){ delete blStatus[k]; });
     Object.keys(lidWaiting).forEach(function(k){ delete lidWaiting[k]; });
   }
@@ -2683,7 +2697,7 @@ output#volv, output#brv{
   async function loadRdStatus(ids){
     if(rdLoading || !ids.length) return;
     rdLoading = true;
-    renderRd();
+    renderApps();
     try{
       var res = await invokeQuiet('rustdesk', {op: 'status'}, ids, 8000);
       res.forEach(function(x){ if(x && x.device_id) rdStatus[x.device_id] = x; });
@@ -2694,14 +2708,14 @@ output#volv, output#brv{
     var more = devices.filter(function(d){
       return sel.has(d.id) && d.online && hasTool(d, 'rustdesk') && typeof rdStatus[d.id] === 'undefined';
     }).map(function(d){ return d.id; });
-    if(more.length) loadRdStatus(more); else renderRd();
+    if(more.length) loadRdStatus(more); else renderApps();
   }
   function syncRdUI(){
     var need = devices.filter(function(d){
       return sel.has(d.id) && d.online && hasTool(d, 'rustdesk') && typeof rdStatus[d.id] === 'undefined';
     }).map(function(d){ return d.id; });
     if(need.length && !rdLoading) loadRdStatus(need);
-    else renderRd();
+    else renderApps();
   }
 
   // ---------- DeskFlow启动器（deskflow，仅已安装机器） ----------
@@ -2714,7 +2728,7 @@ output#volv, output#brv{
       var x = (res || []).filter(function(y){ return y && y.device_id === id; })[0];
       if(x && x.result && typeof x.result.installed !== 'undefined'){
         dfStatus[id] = x;
-        renderDf();
+        renderApps();
       }
     }catch(e){}
   }
@@ -2775,7 +2789,7 @@ output#volv, output#brv{
   async function loadDfStatus(ids){
     if(dfLoading || !ids.length) return;
     dfLoading = true;
-    renderDf();
+    renderApps();
     try{
       var res = await invokeQuiet('deskflow', {op: 'status'}, ids, 8000);
       res.forEach(function(x){ if(x && x.device_id) dfStatus[x.device_id] = x; });
@@ -2786,14 +2800,104 @@ output#volv, output#brv{
     var more = devices.filter(function(d){
       return sel.has(d.id) && d.online && hasTool(d, 'deskflow') && typeof dfStatus[d.id] === 'undefined';
     }).map(function(d){ return d.id; });
-    if(more.length) loadDfStatus(more); else renderDf();
+    if(more.length) loadDfStatus(more); else renderApps();
   }
   function syncDfUI(){
     var need = devices.filter(function(d){
       return sel.has(d.id) && d.online && hasTool(d, 'deskflow') && typeof dfStatus[d.id] === 'undefined';
     }).map(function(d){ return d.id; });
     if(need.length && !dfLoading) loadDfStatus(need);
-    else renderDf();
+    else renderApps();
+  }
+
+  // ---------- 应用启动器（合并 rustdesk/deskflow/workbuddy 卡片） ----------
+  var wbStatus = {};       // device_id -> invoke result
+  var wbLoading = false;
+  var appCaches = {};
+  function appCacheOf(action){
+    if(action === 'rustdesk') return rdStatus;
+    if(action === 'deskflow') return dfStatus;
+    if(action === 'workbuddy') return wbStatus;
+    return {};
+  }
+  function appRunningState(x){
+    if(typeof x === 'undefined') return 'pending';
+    if(!x || !x.ok || !x.result) return 'off';
+    if(x.result.installed === false) return 'off';
+    return x.result.running === true ? 'on' : 'off';
+  }
+  function renderApps(){
+    var box = $('appslist');
+    if(!box) return;
+    var tdevs = devices.filter(function(d){ return sel.has(d.id) && d.online; });
+    if(!tdevs.length){ box.innerHTML = '<div class="lockempty">暂无选择终端</div>'; return; }
+    var defs = [
+      { action: 'rustdesk', label: 'RustDesk' },
+      { action: 'deskflow', label: 'DeskFlow' },
+      { action: 'workbuddy', label: 'WorkBuddy' }
+    ];
+    var html = '';
+    defs.forEach(function(def){
+      var cache = appCacheOf(def.action);
+      var hasAny = tdevs.some(function(d){ return hasTool(d, def.action); });
+      var tags = tdevs.map(function(d){
+        var has = hasTool(d, def.action);
+        var st = has ? appRunningState(cache[d.id]) : 'off';
+        var tip = d.name + ' · ' + (has ? (st === 'on' ? '运行中' : (st === 'pending' ? '读取中' : '未运行')) : '未安装');
+        return '<span class="apptag ' + st + '" title="' + esc(tip) + '">' + esc(d.name) + '</span>';
+      }).join('');
+      html += '<div class="approw">' +
+        '<span class="appname">' + esc(def.label) + '</span>' +
+        '<span class="apptags">' + tags + '</span>' +
+        '<span class="appops">' +
+          '<button class="btn mini appbtn" data-app="' + def.action + '" data-op="on"' + (hasAny ? '' : ' disabled') + '>打开</button>' +
+          '<button class="btn mini appbtn" data-app="' + def.action + '" data-op="off"' + (hasAny ? '' : ' disabled') + '>关闭</button>' +
+        '</span></div>';
+    });
+    box.innerHTML = html;
+    Array.prototype.forEach.call(box.querySelectorAll('.appbtn'), function(b){
+      b.addEventListener('click', function(){
+        if(b.disabled) return;
+        appApply(b, b.getAttribute('data-app'), b.getAttribute('data-op'));
+      });
+    });
+  }
+  function appApply(btn, action, op){
+    var ids = devices.filter(function(d){ return sel.has(d.id) && d.online && hasTool(d, action); }).map(function(d){ return d.id; });
+    if(!ids.length){ toast('请先选择支持该应用的终端'); return; }
+    invoke(action, {op: op}, btn, ids, 20000).then(function(j){
+      if(!j || !j.ok) return;
+      var cache = appCacheOf(action);
+      (j.results || []).forEach(function(x){
+        if(x && x.device_id && x.result && typeof x.result.installed !== 'undefined'){
+          cache[x.device_id] = x;
+        }
+      });
+      renderApps();
+    });
+  }
+  async function loadWbStatus(ids){
+    if(wbLoading || !ids.length) return;
+    wbLoading = true;
+    renderApps();
+    try{
+      var res = await invokeQuiet('workbuddy', {op: 'status'}, ids, 8000);
+      res.forEach(function(x){ if(x && x.device_id) wbStatus[x.device_id] = x; });
+      ids.forEach(function(id){
+        if(typeof wbStatus[id] === 'undefined') wbStatus[id] = {code: 3, msg: '读取失败', result: null};
+      });
+    } finally { wbLoading = false; }
+    var more = devices.filter(function(d){
+      return sel.has(d.id) && d.online && hasTool(d, 'workbuddy') && typeof wbStatus[d.id] === 'undefined';
+    }).map(function(d){ return d.id; });
+    if(more.length) loadWbStatus(more); else renderApps();
+  }
+  function syncWbUI(){
+    var need = devices.filter(function(d){
+      return sel.has(d.id) && d.online && hasTool(d, 'workbuddy') && typeof wbStatus[d.id] === 'undefined';
+    }).map(function(d){ return d.id; });
+    if(need.length && !wbLoading) loadWbStatus(need);
+    else renderApps();
   }
 
   // ---------- 设备锁（device.lock） ----------
@@ -3619,7 +3723,11 @@ output#volv, output#brv{
   }
   function pmLogLineEl(l){
     var d = document.createElement('div');
-    d.className = 'pmlogline' + (l.progress ? ' prog' : '');
+    var lv = String(l.level || 'INFO').trim().toUpperCase();
+    var cls = 'pmlogline' + (l.progress ? ' prog' : '');
+    if(lv === 'WARN' || lv === 'WARNING') cls += ' lvl-warn';
+    else if(lv === 'ERROR' || lv === 'ERR' || lv === 'FATAL') cls += ' lvl-error';
+    d.className = cls;
     var t = document.createElement('span');
     t.className = 'pmlogt';
     var at = String(l.at || '');

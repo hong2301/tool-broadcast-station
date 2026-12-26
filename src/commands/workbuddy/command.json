@@ -1,0 +1,14 @@
+{
+  "desc": "WorkBuddy启动器（status 查询；on 启动；off 关闭；未安装返回 code:4 与 msg）",
+  "params": {
+    "op": { "type": "string", "max_len": 8, "required": false, "default": "status" }
+  },
+  "timeout_ms": 25000,
+  "exec": {
+    "windows": [
+      "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+      "-File", "{CMD_DIR}/windows/workbuddy.ps1", "{op}"
+    ],
+    "macos": ["sh", "{CMD_DIR}/macos/workbuddy.sh", "{op}"]
+  }
+}
